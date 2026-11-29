@@ -65,6 +65,19 @@ async function run(operation) {
 }
 
 function text(id, value) { byId(id).textContent = value; }
+function makassarInput(iso) {
+  return new Date(Date.parse(iso) + 8 * 60 * 60_000).toISOString().slice(0, 16);
+}
+function makassarLabel(iso) {
+  return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Makassar", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) + " WITA";
+}
+function selectedTime() {
+  const value = byId("ticket-time").value;
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) throw new Error("Pilih tanggal dan waktu WITA.");
+  const at = new Date(`${value}:00+08:00`).toISOString();
+  if (Date.parse(at) <= Date.now()) throw new Error("Waktu terjadwal harus di masa depan.");
+  return at;
+}
 
 function render(data) {
   current = data;
@@ -104,7 +117,7 @@ function render(data) {
     title.textContent = `#${item.number} · ${item.title}`;
     const meta = document.createElement("p");
     meta.className = "mt-1 text-xs text-slate-500";
-    meta.textContent = `${item.repository} · ${item.priority} · ${item.ready ? "Ready" : "Belum Ready"}`;
+    meta.textContent = `${item.repository} · ${item.priority} · ${item.ready ? "Ready" : "Belum Ready"} · ${item.schedule?.mode === "scheduled" ? makassarLabel(item.schedule.at) : item.schedule?.mode === "backlog" ? "Backlog" : "Jalankan sekarang"}${item.attempted ? " · Sudah dicoba" : ""}`;
     info.append(title, meta);
     const edit = document.createElement("button");
     edit.className = "text-sm font-medium text-indigo-600";
@@ -116,11 +129,44 @@ function render(data) {
       byId("ticket-body").value = item.body;
       byId("ticket-priority").value = item.priority;
       byId("ticket-ready").checked = item.ready;
+      byId("ticket-mode").value = item.schedule?.mode || "run_now";
+      byId("ticket-time").value = item.schedule?.at ? makassarInput(item.schedule.at) : "";
+      byId("ticket-mode").dispatchEvent(new Event("change"));
       byId("ticket-form").scrollIntoView({ behavior: "smooth" });
     });
     row.append(info, edit);
     tickets.append(row);
   }
+  const scheduleList = byId("schedule-list");
+  scheduleList.replaceChildren();
+  for (const item of data.tasks.filter((task) => task.schedule?.mode === "scheduled" && !task.attempted).sort((a, b) => Date.parse(a.schedule.at) - Date.parse(b.schedule.at))) {
+    const row = document.createElement("div");
+    row.className = "flex flex-wrap items-center justify-between gap-3 py-3 text-sm";
+    const label = document.createElement("span");
+    label.textContent = `${item.repository} #${item.number} · ${makassarLabel(item.schedule.at)}`;
+    const actions = document.createElement("div");
+    actions.className = "flex gap-2";
+    const reschedule = document.createElement("button");
+    reschedule.className = "secondary";
+    reschedule.textContent = "Jadwal ulang";
+    reschedule.addEventListener("click", async () => {
+      const value = prompt("Waktu baru (WITA, format YYYY-MM-DD HH:mm)", makassarInput(item.schedule.at).replace("T", " "));
+      if (value === null) return;
+      if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(value)) { notice("Format waktu tidak valid."); return; }
+      const parsed = Date.parse(`${value.replace(" ", "T")}:00+08:00`);
+      if (!Number.isFinite(parsed) || parsed <= Date.now()) { notice("Waktu baru harus valid dan di masa depan."); return; }
+      const at = new Date(parsed).toISOString();
+      await run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "scheduled", at }));
+    });
+    const cancel = document.createElement("button");
+    cancel.className = "secondary";
+    cancel.textContent = "Batalkan jadwal";
+    cancel.addEventListener("click", () => run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "backlog" })));
+    actions.append(reschedule, cancel);
+    row.append(label, actions);
+    scheduleList.append(row);
+  }
+  if (!scheduleList.childElementCount) scheduleList.textContent = "Belum ada tiket terjadwal.";
   text("connection", "Terhubung");
 }
 
@@ -212,6 +258,11 @@ byId("telegram-settings-form").addEventListener("submit", async (event) => {
   const result = await run(() => api("/api/telegram-settings", settings));
   if (result?.settings) await loadTelegramSettings();
 });
+byId("ticket-mode").addEventListener("change", () => {
+  const scheduled = byId("ticket-mode").value === "scheduled";
+  byId("ticket-time-field").classList.toggle("hidden", !scheduled);
+  byId("ticket-time").required = scheduled;
+});
 for (const button of document.querySelectorAll("[data-command]")) button.addEventListener("click", () => run(() => api("/api/command", { name: button.dataset.command })));
 for (const button of document.querySelectorAll("[data-callback]")) button.addEventListener("click", () => run(() => api("/api/callback", { data: button.dataset.callback })));
 byId("models-button").addEventListener("click", () => run(() => api("/api/command", { name: "models" })));
@@ -219,7 +270,10 @@ byId("model-form").addEventListener("submit", (event) => { event.preventDefault(
 byId("revision-form").addEventListener("submit", (event) => { event.preventDefault(); run(() => api("/api/revision", { text: byId("revision-text").value })); });
 byId("ticket-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const ticket = { repository: byId("ticket-repo").value, number: byId("ticket-number").value ? Number(byId("ticket-number").value) : undefined, title: byId("ticket-title").value, body: byId("ticket-body").value, priority: byId("ticket-priority").value, ready: byId("ticket-ready").checked };
+  let at;
+  try { if (byId("ticket-mode").value === "scheduled") at = selectedTime(); }
+  catch (error) { notice(error.message); return; }
+  const ticket = { repository: byId("ticket-repo").value, number: byId("ticket-number").value ? Number(byId("ticket-number").value) : undefined, title: byId("ticket-title").value, body: byId("ticket-body").value, priority: byId("ticket-priority").value, ready: byId("ticket-ready").checked, mode: byId("ticket-mode").value, at };
   const result = await run(() => api("/api/ticket", { action: ticket.number ? "edit" : "create", ticket }));
   if (!result?.confirmation) return;
   const ok = confirm(result.message + "\n\nLanjutkan menulis ke GitHub?");

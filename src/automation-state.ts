@@ -15,7 +15,10 @@ export type PendingTask = {
   outcome?: "Completed" | "Failed" | "Stopped" | "Timed out";
   integrated?: boolean;
 };
-type State = { version: 1; attempted: Record<string, "completed" | "failed" | "interrupted">; pending?: PendingTask };
+export type TicketSchedule = { repository: string; issue: number; mode: "run_now" | "scheduled" | "backlog"; at?: string };
+type State = { version: 1; attempted: Record<string, "completed" | "failed" | "interrupted">; pending?: PendingTask; schedules?: Record<string, TicketSchedule> };
+
+function scheduleKey(repository: string, issue: number): string { return `${repository.toLowerCase()}#${issue}`; }
 
 export function taskKey(task: Task): string { return `${task.project.full_name.toLowerCase()}#${task.item.id}`; }
 export function excludedTask(task: Task): boolean {
@@ -44,6 +47,12 @@ export class AutomationState {
       if (data.version !== 1 || !data.attempted || typeof data.attempted !== "object" || Array.isArray(data.attempted)) {
         throw new Error("Invalid automation state file. Inspect it manually.");
       }
+      if (data.schedules && (typeof data.schedules !== "object" || Array.isArray(data.schedules)
+        || Object.entries(data.schedules).some(([key, item]) => !item || key !== scheduleKey(item.repository, item.issue)
+          || !["run_now", "scheduled", "backlog"].includes(item.mode)
+          || (item.mode === "scheduled" && (!item.at || !Number.isFinite(Date.parse(item.at))))))) {
+        throw new Error("Invalid ticket schedules. Inspect automation state manually.");
+      }
       store.state = data;
     } catch (error: any) {
       if (error.code !== "ENOENT") throw error;
@@ -58,6 +67,23 @@ export class AutomationState {
 
   get pending(): PendingTask | undefined { return this.state.pending && { ...this.state.pending }; }
   hasAttempted(task: Task): boolean { return taskKey(task) in this.state.attempted; }
+  get schedules(): TicketSchedule[] { return Object.values(this.state.schedules ?? {}).map((item) => ({ ...item })); }
+  scheduleFor(repository: string, issue: number): TicketSchedule | undefined {
+    const item = this.state.schedules?.[scheduleKey(repository, issue)];
+    return item && { ...item };
+  }
+  async setSchedule(item: TicketSchedule): Promise<void> {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(item.repository) || !Number.isSafeInteger(item.issue) || item.issue <= 0
+      || !["run_now", "scheduled", "backlog"].includes(item.mode)
+      || (item.mode === "scheduled" && (!item.at || !Number.isFinite(Date.parse(item.at)) || Date.parse(item.at) <= Date.now()))) {
+      throw new Error("Jadwal tiket tidak valid atau sudah lewat.");
+    }
+    const key = scheduleKey(item.repository, item.issue);
+    const previous = this.state.schedules?.[key];
+    (this.state.schedules ??= {})[key] = { repository: item.repository, issue: item.issue, mode: item.mode, ...(item.mode === "scheduled" ? { at: item.at } : {}) };
+    try { await this.save(); }
+    catch (error) { if (previous) this.state.schedules[key] = previous; else delete this.state.schedules[key]; throw error; }
+  }
 
   private async deploymentLocked(): Promise<boolean> {
     try { await lstat(join(dirname(this.path), "deployment.lock")); return true; }

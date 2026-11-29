@@ -13,7 +13,7 @@ function buttons(allowed: (key: string) => boolean): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   for (const [key, label, data] of [
     ["git_diff", "Lihat Perubahan", "git:diff"], ["git_commit", "Commit", "git:commit"],
-    ["git_push", "Push ke GitHub", "git:push"], ["git_commit_push", "Commit & Push", "git:commit_push"],
+    ["git_push", "Push ke GitHub", "git:push"], ["git_commit_push", "Setujui & Push", "git:commit_push"],
     ["git_pr", "Buat Pull Request", "git:pr"], ["git_save", "Simpan untuk Nanti", "git:save"],
     ["git_revision", "Minta Revisi", "git:revision"], ["git_close", "Tutup Issue", "git:close"],
     ["git_resume", "Lanjutkan Scheduler", "git:resume"],
@@ -26,6 +26,7 @@ function buttons(allowed: (key: string) => boolean): InlineKeyboard {
 
 export class TelegramGit {
   private confirmation?: { action: GitAction; key: string; fingerprint: string; nonce: string; expires: number };
+  private viewedDiff?: { key: string; fingerprint: string };
   private revisionInput?: { key: string; expires: number };
   private revisionConfirmation?: { key: string; fingerprint: string; instructions: string; nonce: string; expires: number };
 
@@ -39,7 +40,7 @@ export class TelegramGit {
     private buttonEnabled: (ctx: Context | undefined, key: string) => boolean = () => true,
   ) {}
 
-  clearPending(): void { this.confirmation = undefined; this.revisionInput = undefined; this.revisionConfirmation = undefined; }
+  clearPending(): void { this.confirmation = undefined; this.viewedDiff = undefined; this.revisionInput = undefined; this.revisionConfirmation = undefined; }
 
   async notifyResult(): Promise<void> {
     const pending = this.state.pending;
@@ -84,6 +85,7 @@ export class TelegramGit {
         const pending = this.state.pending;
         if (!pending || pending.key !== confirmation.key) throw new Error("Tugas tinjauan berubah. Tidak ada aksi Git yang dijalankan.");
         const result = await this.manager.perform(confirmation.action, pending, confirmation.fingerprint);
+        this.viewedDiff = undefined;
         if (confirmation.action === "close") await this.state.markIntegrated(pending.key);
         await this.send(ctx, result);
         await this.menu(ctx);
@@ -144,6 +146,7 @@ export class TelegramGit {
     if (!review.diff) { await this.send(ctx, "Tidak ada perbedaan dari Branch dasar lokal atau working tree."); return; }
     if (review.diff.length > 30_000) throw new Error("Diff Git melebihi batas pesan aman Telegram. Periksa workspace yang disimpan secara lokal.");
     await this.send(ctx, `DIFF GIT AKTUAL\n\n${review.diff}`);
+    this.viewedDiff = { key: pending.key, fingerprint: review.fingerprint };
   }
 
   private async preview(ctx: Context, action: GitAction): Promise<void> {
@@ -151,14 +154,15 @@ export class TelegramGit {
     const pending = this.state.pending;
     if (!pending) throw new Error("Tidak ada tugas yang menunggu tinjauan Git.");
     const review = await this.manager.inspect(pending);
+    if (action === "commit_push" && (this.viewedDiff?.key !== pending.key || this.viewedDiff.fingerprint !== review.fingerprint)) throw new Error("Lihat Diff Git terbaru sebelum Setujui & Push.");
     const details: Record<GitAction, string> = {
       commit: `Commit ${review.files.length} berkas yang belum di-Commit secara lokal sebagai “${this.manager.commitMessage(review.issue)}”.`,
       push: `Push hanya ${review.branch} ke GitHub. Branch dasar ${review.base} tidak akan di-Push.`,
-      commit_push: `Commit ${review.files.length} berkas yang belum di-Commit, lalu Push hanya ${review.branch} ke GitHub.`,
+      commit_push: review.files.length ? `Commit ${review.files.length} berkas yang belum di-Commit, lalu Push hanya ${review.branch} ke GitHub.` : `Push Commit yang sudah ditinjau hanya dari ${review.branch} ke GitHub.`,
       pr: `Buat Pull Request dari ${review.branch} ke ${review.base}. Tidak ada merge.`,
       close: `Tutup Issue #${pending.issue} hanya jika GitHub membuktikan Commit persis dari Branch ini telah di-merge ke ${review.base}.`,
     };
-    this.confirmation = { action, key: pending.key, fingerprint: review.fingerprint, nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
+    this.confirmation = { action: action === "commit_push" && !review.files.length ? "push" : action, key: pending.key, fingerprint: review.fingerprint, nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
     const keyboard = new InlineKeyboard();
     if (this.buttonEnabled(ctx, "git_confirm")) keyboard.text("Konfirmasi aksi", `git:confirm:${this.confirmation.nonce}`);
     if (this.buttonEnabled(ctx, "git_cancel")) keyboard.text("Batal", "git:cancel");
