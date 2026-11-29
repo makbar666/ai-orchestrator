@@ -13,10 +13,12 @@ export type DashboardBridge = {
   revision(text: string): Promise<Card[]>;
   telegramSettings(): unknown;
   saveTelegramSettings(input: unknown): Promise<unknown>;
+  scheduleTicket(input: { repository: string; issue: number; mode: "run_now" | "scheduled" | "backlog"; at?: string }): Promise<void>;
+  checkTicketSchedule(repository: string, issue: number): Promise<void>;
   sendCode(code: string): Promise<void>;
 };
 type Session = { csrf: string; expires: number };
-type TicketInput = { repository: string; number?: number; title: string; body: string; priority: string; ready: boolean };
+type TicketInput = { repository: string; number?: number; title: string; body: string; priority: string; ready: boolean; mode: "run_now" | "scheduled" | "backlog"; at?: string };
 const sessionHours = 12 * 60 * 60_000;
 const allowedPriority = new Set(["urgent", "high", "medium", "low", "none"]);
 
@@ -53,15 +55,18 @@ function ticket(data: any): TicketInput {
   const description = data.body;
   const priority = data.priority;
   const number = data.number === undefined ? undefined : Number(data.number);
+  const mode = data.mode ?? "run_now";
   if (typeof repository !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repository)
     || typeof title !== "string" || !title.trim() || title.length > 256
     || typeof description !== "string" || description.length > 20_000
     || typeof priority !== "string" || !allowedPriority.has(priority)
     || typeof data.ready !== "boolean"
+    || !["run_now", "scheduled", "backlog"].includes(mode)
+    || (mode === "scheduled" && (typeof data.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(data.at) || !Number.isFinite(Date.parse(data.at)) || Date.parse(data.at) <= Date.now()))
     || (number !== undefined && (!Number.isSafeInteger(number) || number <= 0))) {
     throw new Error("Isi tiket tidak valid. Periksa judul, deskripsi, prioritas, dan Repository.");
   }
-  return { repository, number, title: title.trim(), body: description, priority, ready: data.ready };
+  return { repository, number, title: title.trim(), body: description, priority, ready: data.ready, mode, ...(mode === "scheduled" ? { at: data.at } : {}) };
 }
 
 export function startDashboard(config: Config, bridge: DashboardBridge): { stop(): void; port: number } {
@@ -84,6 +89,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
     let labels: string[] = [];
     if (action === "edit") {
       if (!input.number) throw new Error("Nomor tiket tidak valid.");
+      await bridge.checkTicketSchedule(input.repository, input.number);
       const existing = await client.issue(repository, input.number);
       if (existing.pull_request || existing.state !== "open") throw new Error("Hanya issue terbuka yang dapat diedit.");
       labels = existing.labels.map((label) => typeof label === "string" ? label : label.name ?? "").filter((name) =>
@@ -100,6 +106,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
     });
     if (!response.ok) throw new Error(`GitHub menolak perubahan tiket (HTTP ${response.status}).`);
     const result = await response.json() as { number: number; html_url: string };
+    await bridge.scheduleTicket({ repository: input.repository, issue: result.number, mode: input.mode, at: input.at });
     return { message: `Issue #${result.number} disimpan.`, url: result.html_url };
   }
 
@@ -186,6 +193,14 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           if (!approval || approval.session !== id || approval.expires < Date.now()) return error("Konfirmasi kedaluwarsa.");
           approvals.delete(input.confirmation);
           return json(await issueWrite(approval.action, approval.payload));
+        }
+        if (url.pathname === "/api/ticket/schedule" && request.method === "POST") {
+          const input = await body(request);
+          if (typeof input?.repository !== "string" || !config.repos.some((name) => name.toLowerCase() === input.repository.toLowerCase())
+            || !Number.isSafeInteger(input?.issue) || input.issue <= 0 || !["run_now", "scheduled", "backlog"].includes(input?.mode)
+            || (input.mode === "scheduled" && (typeof input.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(input.at) || !Number.isFinite(Date.parse(input.at)) || Date.parse(input.at) <= Date.now()))) return error("Jadwal tiket tidak valid.");
+          await bridge.scheduleTicket(input);
+          return json({ message: input.mode === "backlog" ? "Jadwal dibatalkan; tiket masuk Backlog." : "Jadwal tiket disimpan." });
         }
         return error("Halaman tidak ditemukan.", 404);
       } catch (cause) {

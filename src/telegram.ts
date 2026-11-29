@@ -4,7 +4,7 @@ import { GitHubClient } from "./github";
 import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
 import { aiCommands, TelegramAI } from "./telegram-ai";
 import { redact } from "./secrets";
-import { AutomationState, excludedTask } from "./automation-state";
+import { AutomationState, excludedTask, type TicketSchedule } from "./automation-state";
 import { reviewWorkspaceResolved } from "./workspace";
 import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -152,7 +152,9 @@ async function main() {
 
   function eligible(data: Awaited<ReturnType<typeof fetchSnapshot>>): Task[] {
     return data.ready.filter((task) => autoRepos.has(task.project.full_name.toLowerCase())
-      && dependencyStatus(task) === "ELIGIBLE" && !excludedTask(task) && !state.hasAttempted(task));
+      && dependencyStatus(task) === "ELIGIBLE" && !excludedTask(task) && !state.hasAttempted(task)
+      && (() => { const plan = state.scheduleFor(task.project.full_name, task.item.number);
+        return !plan || plan.mode === "run_now" || (plan.mode === "scheduled" && Date.parse(plan.at!) <= Date.now()); })());
   }
 
   async function fetchSnapshot() {
@@ -178,6 +180,7 @@ async function main() {
       if (!candidate || state.pending || ai.execution.busy || gitManager.active) return;
       const model = ai.selectedModel();
       if (!model) throw new Error("Belum ada Model untuk eksekusi otomatis.");
+      if (!enabled || currentGeneration !== generation || !eligible(data).some((task) => task.item.id === candidate.item.id && task.project.full_name === candidate.project.full_name)) return;
       await state.reserve(candidate, model, join(workspaceRoot, `repo-${candidate.project.id}`));
       if (!enabled || stopping || currentGeneration !== generation) {
         await state.finish("Stopped", "Dijeda setelah pemilihan, sebelum pengodean.");
@@ -380,7 +383,8 @@ async function main() {
       const current = state.pending;
       return {
         projects: data.projects,
-        tasks: data.tasks.map((task) => ({ repository: task.project.full_name, number: task.item.number, title: task.item.title, body: task.item.body ?? "", labels: task.item.labels, priority: priority(task.item), ready: data.ready.some((item) => item.item.id === task.item.id), url: task.item.html_url })),
+        tasks: data.tasks.map((task) => ({ repository: task.project.full_name, number: task.item.number, title: task.item.title, body: task.item.body ?? "", labels: task.item.labels, priority: priority(task.item), ready: data.ready.some((item) => item.item.id === task.item.id), url: task.item.html_url, schedule: state.scheduleFor(task.project.full_name, task.item.number), attempted: state.hasAttempted(task) })),
+        schedules: state.schedules,
         projectCount: data.projects.length, taskCount: data.tasks.length,
         scheduler: enabled ? "Berjalan" : "Dijeda", model: ai.selectedModel() || "Belum dipilih",
         active: ai.execution.busy, pending: current, logs: ai.execution.logs(), result: current?.result ?? ai.execution.latest,
@@ -404,6 +408,20 @@ async function main() {
     },
     telegramSettings: () => ({ definitions: telegramSettingDefinitions, settings: settings.snapshot() }),
     saveTelegramSettings: updateTelegramSettings,
+    async checkTicketSchedule(repository: string, issue: number) {
+      if (!config.repos.some((name) => name.toLowerCase() === repository.toLowerCase())) throw new Error("Repository tidak ada dalam daftar izin.");
+      const project = (await client.projects()).find((item) => item.full_name.toLowerCase() === repository.toLowerCase());
+      if (!project) throw new Error("Repository tidak tersedia.");
+      const item = await client.issue(project, issue);
+      const task: Task = { project, item };
+      if (item.state !== "open" || item.pull_request || state.hasAttempted(task) || state.pending?.key === `${project.full_name.toLowerCase()}#${item.id}`) throw new Error("Tiket tidak tersedia atau sudah pernah dijalankan.");
+    },
+    async scheduleTicket(input: TicketSchedule) {
+      await this.checkTicketSchedule(input.repository, input.issue);
+      await state.setSchedule(input);
+      generation++;
+      if (enabled) void tick();
+    },
     sendCode: (code) => sendAdmin(`Kode masuk Dashboard MageTask: ${code}. Berlaku 5 menit. Jangan bagikan kode ini.`),
   };
   const dashboard = startDashboard(config, bridge);
