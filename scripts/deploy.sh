@@ -54,7 +54,11 @@ trap cleanup EXIT
 
 remote=$(git ls-remote --exit-code "$repo" refs/heads/main | awk '{print $1}')
 [[ "$remote" == "$sha" ]] || { echo "Commit is not the current main HEAD" >&2; exit 1; }
-previous=$(readlink -f "$current" 2>/dev/null || printf '%s' "$legacy")
+if [[ -L "$current" ]]; then
+  previous=$(readlink -f "$current")
+else
+  previous=$legacy
+fi
 [[ -f "$previous/.env" && ! -L "$previous/.env" ]] || { echo "Production configuration is unavailable" >&2; exit 1; }
 [[ -f "$unit" ]] || { echo "Production service unit is unavailable" >&2; exit 1; }
 [[ -d "$workspace/.automation" ]] || { echo "Automation state is unavailable" >&2; exit 1; }
