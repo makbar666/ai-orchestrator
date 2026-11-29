@@ -295,7 +295,7 @@ async function main() {
       drop_pending_updates: true,
       allowed_updates: ["message", "callback_query"],
       onStart: () => {
-        console.log("[OK] Telegram connected. Scheduler: Dijeda. Administrator private chat only.");
+        console.log("[OK] Telegram connected. Scheduler: Paused. Administrator private chat only.");
         timer = setInterval(() => { void tick(); }, 60_000);
       },
     });
