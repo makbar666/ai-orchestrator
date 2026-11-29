@@ -35,6 +35,7 @@ notify() {
 cleanup() {
   local code=$?
   trap - EXIT
+  set +e
   if (( code != 0 && activated == 1 )); then
     if [[ -n "$previous" ]]; then
       ln -s "$previous" "$current.rollback.$$"
@@ -65,7 +66,8 @@ import json, sys
 with open(sys.argv[1], encoding="utf-8") as file:
     state = json.load(file)
 if (state.get("pending") or {}).get("status") == "running":
-    raise SystemExit("AI execution is active; deployment blocked")
+    print("AI execution is active; deployment blocked", file=sys.stderr)
+    raise SystemExit(75)
 PY
 if pgrep -x opencode >/dev/null; then echo "OpenCode is active; deployment blocked" >&2; exit 75; fi
 
@@ -103,7 +105,8 @@ import json, sys
 with open(sys.argv[1], encoding="utf-8") as file:
     state = json.load(file)
 if (state.get("pending") or {}).get("status") == "running":
-    raise SystemExit("AI execution became active")
+    print("AI execution became active", file=sys.stderr)
+    raise SystemExit(75)
 PY
 notify "MageTask berhasil dideploy dari Commit $sha. Scheduler dijeda; tinjau perubahan melalui dashboard atau Telegram."
 echo "Deployed $sha"

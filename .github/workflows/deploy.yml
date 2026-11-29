@@ -3,6 +3,8 @@ name: Deploy MageTask
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,22 +37,17 @@ jobs:
       name: production
       url: https://magetask.mageproject.my.id
     steps:
-      - name: Deploy exact main commit
+      - name: Write approved Commit marker
         env:
-          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          test -n "$DEPLOY_KEY"
-          test -n "$DEPLOY_KNOWN_HOSTS"
           [[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/magetask_deploy"
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/magetask_deploy" "$HOME/.ssh/known_hosts"
-          ssh-keygen -y -f "$HOME/.ssh/magetask_deploy" >/dev/null
-          ssh -i "$HOME/.ssh/magetask_deploy" -p 2222 \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            magetask-deploy@ssh.instabox.sh "deploy $COMMIT_SHA"
+          printf '%s\n' "$COMMIT_SHA" > approved-commit.txt
+      - name: Publish approved marker
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: approved-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: approved-commit.txt
+          retention-days: 30
+          if-no-files-found: error
