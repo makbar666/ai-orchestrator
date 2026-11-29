@@ -1,0 +1,13 @@
+[Unit]
+Description=Check approved MageTask deployment marker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data/home
+ExecStart=/usr/bin/python3 /data/home/.local/bin/magetask-poll-deploy.py
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=GIT_TERMINAL_PROMPT=0
+UMask=0077
+NoNewPrivileges=yes
