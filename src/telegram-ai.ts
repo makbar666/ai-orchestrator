@@ -15,7 +15,9 @@ export class TelegramAI {
   private tasks?: { nonce: string; items: Task[]; expires: number };
   private confirmation?: { nonce: string; task: Task; model: string; expires: number };
 
-  constructor(private client: GitHubClient, private github: Config, private send: (ctx: Context, message: string) => Promise<void>, private notify: (message: string, signal?: AbortSignal) => Promise<void>, private manualAllowed: () => boolean = () => true, private manualStart?: (task: Task, model: string) => Promise<void>) {}
+  constructor(private client: GitHubClient, private github: Config, private send: (ctx: Context, message: string) => Promise<void>, private notify: (message: string, signal?: AbortSignal, kind?: string) => Promise<boolean | void>, private manualAllowed: () => boolean = () => true, private manualStart?: (task: Task, model: string) => Promise<void>, private buttonEnabled: (ctx: Context, key: string) => boolean = () => true) {}
+
+  clearPending(): void { this.models = undefined; this.tasks = undefined; this.confirmation = undefined; }
 
   selectedModel(): string { return this.selected; }
   executeAutomatic(task: Task, model: string) {
@@ -105,7 +107,10 @@ export class TelegramAI {
         if (!task || dependencyStatus(task) !== "ELIGIBLE" || !this.selected) throw new Error("Hanya tugas Ready dengan dependensi terpenuhi dan Model terpilih yang dapat dijalankan.");
         this.confirmation = { nonce: crypto.randomUUID().slice(0, 8), task, model: this.selected, expires: Date.now() + 5 * 60_000 };
         await this.send(ctx, `KONFIRMASI EKSEKUSI LOKAL\n\nRepository: ${task.project.full_name}\nIssue: #${task.item.number}\nJudul: ${task.item.title}\nModel: ${this.selected}\nBranch: ai/issue-${task.item.number}\n\nSetujui clone terisolasi dari Repository ini sebagai workspace pertama/uji. Isi issue dan kode Repository dikirim ke gateway 9Router Anda. Alat shell/deployment dinonaktifkan. Perubahan tetap lokal; tidak ada Commit/Push/merge. Workspace yang memiliki perubahan akan ditolak.\n\nKelayakan dan isi issue akan diperiksa ulang. Konfirmasi ini kedaluwarsa dalam 5 menit.`);
-        await ctx.reply("Izinkan eksekusi di workspace terisolasi ini?", { reply_markup: new InlineKeyboard().text("Konfirmasi eksekusi", `ai:confirm:${this.confirmation.nonce}`).text("Batal", `ai:cancel:${this.confirmation.nonce}`) });
+        const keyboard = new InlineKeyboard();
+        if (this.buttonEnabled(ctx, "ai_execute_confirm")) keyboard.text("Konfirmasi eksekusi", `ai:confirm:${this.confirmation.nonce}`);
+        if (this.buttonEnabled(ctx, "ai_cancel")) keyboard.text("Batal", `ai:cancel:${this.confirmation.nonce}`);
+        if (keyboard.inline_keyboard.length) await ctx.reply("Izinkan eksekusi di workspace terisolasi ini?", { reply_markup: keyboard });
         return;
       }
       throw new Error("Tombol AI tidak dikenal. Gunakan /start.");
@@ -120,11 +125,11 @@ export class TelegramAI {
     if (page >= total) throw new Error("Halaman Model tidak valid.");
     const keyboard = new InlineKeyboard();
     const entries = state.ids.slice(page * 6, page * 6 + 6);
-    entries.forEach((id, offset) => keyboard.text(id.slice(0, 60), `ai:select:${state.nonce}:${page * 6 + offset}`).row());
-    if (page > 0) keyboard.text("Sebelumnya", `ai:models:${state.nonce}:${page - 1}`);
-    if (page + 1 < total) keyboard.text("Berikutnya", `ai:models:${state.nonce}:${page + 1}`);
+    if (this.buttonEnabled(ctx, "ai_model_select")) entries.forEach((id, offset) => keyboard.text(id.slice(0, 60), `ai:select:${state.nonce}:${page * 6 + offset}`).row());
+    if (this.buttonEnabled(ctx, "ai_model_page") && page > 0) keyboard.text("Sebelumnya", `ai:models:${state.nonce}:${page - 1}`);
+    if (this.buttonEnabled(ctx, "ai_model_page") && page + 1 < total) keyboard.text("Berikutnya", `ai:models:${state.nonce}:${page + 1}`);
     await this.send(ctx, `MODEL 9ROUTER (${page + 1}/${total})\nTerpilih: ${this.selected || "Tidak ada"}\n\n${entries.join("\n") || "Tidak ada Model. Atur NINE_ROUTER_DEFAULT_MODEL jika penemuan Model tidak didukung."}`);
-    if (entries.length) await ctx.reply("Pilih Model yang akan digunakan:", { reply_markup: keyboard });
+    if (keyboard.inline_keyboard.some((row) => row.length)) await ctx.reply("Pilih Model yang akan digunakan:", { reply_markup: keyboard });
   }
 
   private async taskPage(ctx: Context, page: number) {
@@ -134,10 +139,10 @@ export class TelegramAI {
     const keyboard = new InlineKeyboard();
     const entries = state.items.slice(page * 6, page * 6 + 6);
     entries.forEach((task, offset) => {
-      if (dependencyStatus(task) === "ELIGIBLE") keyboard.text(`${task.project.full_name} #${task.item.number}`.slice(0, 60), `ai:task:${state.nonce}:${page * 6 + offset}`).row();
+      if (this.buttonEnabled(ctx, "ai_task_select") && dependencyStatus(task) === "ELIGIBLE") keyboard.text(`${task.project.full_name} #${task.item.number}`.slice(0, 60), `ai:task:${state.nonce}:${page * 6 + offset}`).row();
     });
-    if (page > 0) keyboard.text("Sebelumnya", `ai:tasks:${state.nonce}:${page - 1}`);
-    if (page + 1 < total) keyboard.text("Berikutnya", `ai:tasks:${state.nonce}:${page + 1}`);
+    if (this.buttonEnabled(ctx, "ai_task_page") && page > 0) keyboard.text("Sebelumnya", `ai:tasks:${state.nonce}:${page - 1}`);
+    if (this.buttonEnabled(ctx, "ai_task_page") && page + 1 < total) keyboard.text("Berikutnya", `ai:tasks:${state.nonce}:${page + 1}`);
     await this.send(ctx, `TUGAS READY (${page + 1}/${total})\n\n${entries.map((task) => `${task.project.full_name} #${task.item.number}: ${task.item.title}\nDependensi: ${dependencyStatus(task) === "ELIGIBLE" ? "Terpenuhi" : dependencyStatus(task) === "BLOCKED" ? "Terhambat" : "Belum diketahui"}`).join("\n\n") || "Tidak ada issue Ready."}\n\nHanya tugas yang memenuhi syarat yang dapat dipilih.`);
     if (keyboard.inline_keyboard.some((row) => row.length)) await ctx.reply("Pilih tugas untuk dikonfirmasi:", { reply_markup: keyboard });
   }

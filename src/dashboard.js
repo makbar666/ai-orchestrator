@@ -1,8 +1,9 @@
 let csrf = "";
 let view = "dashboard";
 let current = null;
+let telegramDefinitions = null;
 const byId = (id) => document.getElementById(id);
-const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log" };
+const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
 
 async function api(path, data) {
   const response = await fetch(path, {
@@ -137,6 +138,40 @@ function page(name) {
   for (const button of document.querySelectorAll(".nav")) button.classList.toggle("bg-indigo-50", button.dataset.page === name);
   text("page-title", titles[name]);
   byId("response").classList.add("hidden");
+  if (name === "telegram-settings" && csrf) loadTelegramSettings().catch((error) => notice(error.message));
+}
+
+function renderTelegramSettings(data) {
+  telegramDefinitions = data.definitions;
+  for (const group of ["commands", "buttons", "notifications"]) {
+    const target = byId(`settings-${group}`);
+    target.replaceChildren();
+    for (const [key, title] of data.definitions[group]) {
+      const label = document.createElement("label");
+      label.className = "flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "h-4 w-4 accent-indigo-600";
+      input.dataset.group = group;
+      input.dataset.key = key;
+      input.checked = data.settings[group][key];
+      const caption = document.createElement("span");
+      caption.textContent = group === "commands" ? `/${key} · ${title}` : title;
+      label.append(input, caption);
+      target.append(label);
+    }
+  }
+}
+
+async function loadTelegramSettings() {
+  renderTelegramSettings(await api("/api/telegram-settings"));
+}
+
+function applyTelegramPreset(name) {
+  if (!telegramDefinitions) return;
+  for (const input of byId("telegram-settings-form").querySelectorAll("input[type=checkbox]")) {
+    input.checked = name === "full_control" || input.dataset.group === "notifications";
+  }
 }
 
 async function start() {
@@ -165,6 +200,18 @@ byId("login-form").addEventListener("submit", async (event) => {
 });
 byId("logout").addEventListener("click", async () => { await run(() => api("/api/logout", {})); location.reload(); });
 for (const button of document.querySelectorAll(".nav")) button.addEventListener("click", () => page(button.dataset.page));
+byId("preset-notification").addEventListener("click", () => applyTelegramPreset("notification_only"));
+byId("preset-full").addEventListener("click", () => applyTelegramPreset("full_control"));
+byId("telegram-settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!telegramDefinitions) return;
+  const settings = { version: 1, commands: {}, buttons: {}, notifications: {} };
+  for (const input of byId("telegram-settings-form").querySelectorAll("input[type=checkbox]")) {
+    settings[input.dataset.group][input.dataset.key] = input.checked;
+  }
+  const result = await run(() => api("/api/telegram-settings", settings));
+  if (result?.settings) await loadTelegramSettings();
+});
 for (const button of document.querySelectorAll("[data-command]")) button.addEventListener("click", () => run(() => api("/api/command", { name: button.dataset.command })));
 for (const button of document.querySelectorAll("[data-callback]")) button.addEventListener("click", () => run(() => api("/api/callback", { data: button.dataset.callback })));
 byId("models-button").addEventListener("click", () => run(() => api("/api/command", { name: "models" })));

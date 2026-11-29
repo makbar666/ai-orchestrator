@@ -82,7 +82,7 @@ export class OpenCodeExecution {
     return true;
   }
 
-  start(task: Task, model: string, client: GitHubClient, githubToken: string, readyLabel: string, notify: (message: string, signal?: AbortSignal) => Promise<void>, revision?: { workspace: string; instructions: string }): Promise<{ status: string; result: string; workspace?: string }> {
+  start(task: Task, model: string, client: GitHubClient, githubToken: string, readyLabel: string, notify: (message: string, signal?: AbortSignal, kind?: string) => Promise<boolean | void>, revision?: { workspace: string; instructions: string }): Promise<{ status: string; result: string; workspace?: string }> {
     if (this.busy) throw new Error("Eksekusi AI sedang berlangsung.");
     this.busy = true;
     this.reason = undefined;
@@ -96,7 +96,7 @@ export class OpenCodeExecution {
     }).finally(() => { this.busy = false; this.controller = undefined; });
   }
 
-  private async run(task: Task, model: string, client: GitHubClient, githubToken: string, readyLabel: string, notify: (message: string, signal?: AbortSignal) => Promise<void>, revision?: { workspace: string; instructions: string }) {
+  private async run(task: Task, model: string, client: GitHubClient, githubToken: string, readyLabel: string, notify: (message: string, signal?: AbortSignal, kind?: string) => Promise<boolean | void>, revision?: { workspace: string; instructions: string }) {
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let directory: string | undefined;
@@ -105,8 +105,8 @@ export class OpenCodeExecution {
     let summary = "";
     let status = "Failed";
     let priorFingerprint: string | undefined;
-    let startNotification: Promise<boolean> | undefined;
-    const announce = (label: string, message: string) => safeNotification(label, (signal) => notify(message, signal), (line) => this.record(line));
+    let startNotification: Promise<boolean | "disabled"> | undefined;
+    const announce = (label: string, message: string, kind: string) => safeNotification(label, (signal) => notify(message, signal, kind), (line) => this.record(line));
     try {
       const config = loadAIConfig();
       timer = setTimeout(() => { this.reason = "Timed out"; this.controller?.abort(); }, config.timeoutMs);
@@ -139,7 +139,7 @@ export class OpenCodeExecution {
         task = await refreshTask(client, task, readyLabel);
         if (signal.aborted) throw new Error("Eksekusi dihentikan.");
         this.record("[eligibility] immediate pre-coding recheck passed");
-        startNotification = announce("start", `EKSEKUSI AI DIMULAI\n\nRepository: ${task.project.full_name}\nIssue: #${task.item.number}\nModel: ${model}\nPenyedia: 9Router (Chat Completions)\nSandbox: ${config.sandbox}\nBranch: ${branch}\nStatus: Berjalan`);
+        startNotification = announce("start", `EKSEKUSI AI DIMULAI\n\nRepository: ${task.project.full_name}\nIssue: #${task.item.number}\nModel: ${model}\nPenyedia: 9Router (Chat Completions)\nSandbox: ${config.sandbox}\nBranch: ${branch}\nStatus: Berjalan`, "execution_start");
       };
       const log = (chunk: string) => this.record(chunk);
       let result: { code: number; output: string };
@@ -189,8 +189,8 @@ export class OpenCodeExecution {
     console.log(redact(`[INFO] AI execution ${status}; workspace: ${directory ?? "not prepared"}; changed files: ${files.join(", ") || "none"}`));
     this.record(`[result] actual execution result saved: ${status}; Telegram delivery is independent`);
     if (startNotification) await startNotification;
-    const delivered = await announce("completion", this.latest);
-    this.latest += `\n\nNotifikasi penyelesaian Telegram: ${delivered ? "Terkirim" : "Gagal setelah beberapa percobaan; hasil eksekusi tetap sama. Gunakan /result."}`;
+    const delivered = await announce("completion", this.latest, status === "Completed" ? "execution_success" : "execution_failure");
+    this.latest += `\n\nNotifikasi penyelesaian Telegram: ${delivered === "disabled" ? "Dinonaktifkan" : delivered ? "Terkirim" : "Gagal setelah beberapa percobaan; hasil eksekusi tetap sama. Gunakan /result."}`;
     return { status, result: this.latest, workspace: directory };
   }
 }

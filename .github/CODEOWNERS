@@ -6,3 +6,6 @@
 /deploy/ @makbar666
 /src/automation-state.ts @makbar666
 /src/git-management.ts @makbar666
+/src/telegram-settings.ts @makbar666
+/src/telegram.ts @makbar666
+/src/dashboard.ts @makbar666
