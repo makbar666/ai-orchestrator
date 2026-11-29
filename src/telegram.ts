@@ -1,0 +1,312 @@
+import { Bot, InlineKeyboard, type Context } from "grammy";
+import { loadConfig, loadTelegramConfig } from "./config";
+import { GitHubClient } from "./github";
+import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
+import { aiCommands, TelegramAI } from "./telegram-ai";
+import { redact } from "./secrets";
+import { AutomationState, excludedTask } from "./automation-state";
+import { reviewWorkspaceResolved } from "./workspace";
+import { realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { GitManagement } from "./git-management";
+import { gitCommands, TelegramGit } from "./telegram-git";
+
+const help = "/start - Menu utama\n/status - Status sistem\n/projects - Repository\n/tasks - Issue terbuka\n/ready - Issue Ready\n/next - Kandidat berikutnya\n/queue - Antrean tugas otomatis\n/run - Konfirmasi mode otomatis\n/pause - Jeda tugas baru\n/resume - Konfirmasi tinjauan dan lanjutkan\n/ai - Status AI\n/models - Model tersedia\n/model <id> - Pilih Model\n/execute - Pilih dan konfirmasi satu issue Ready\n/stop - Hentikan eksekusi dan jeda\n/logs - Log eksekusi terbaru\n/result - Hasil terakhir\n/git - Tinjau perubahan lokal dan aksi Git\n/diff - Lihat diff Git\n/commit - Konfirmasi Commit lokal\n/push - Konfirmasi Push Branch AI\n/pr - Konfirmasi pembuatan Pull Request\n/close - Konfirmasi penutupan issue setelah merge\n/help - Daftar perintah";
+
+function safe(value: unknown): string {
+  return redact(value);
+}
+
+function menu(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("Status Sistem", "status").text("Repository", "projects").row()
+    .text("Tugas Ready", "ready").text("Tugas Berikutnya", "next").row()
+    .text("Jalankan Scheduler", "run").text("Jeda Scheduler", "pause").row()
+    .text("Status AI", "ai").text("Pilih Model", "models").row()
+    .text("Jalankan Tugas", "execute").text("Hentikan AI", "stop").row()
+    .text("Log Eksekusi", "logs").text("Hasil Terakhir", "result").row()
+    .text("Tinjauan Git", "git");
+}
+
+function taskText(task: Task): string {
+  const status = dependencyStatus(task);
+  const dependency = status === "ELIGIBLE" ? "Terpenuhi (tidak ada penghambat GitHub terbuka)"
+    : status === "BLOCKED" ? "Terhambat (ada penghambat GitHub terbuka)" : "Belum diketahui (belum diverifikasi)";
+  return `Repository: ${safe(task.project.full_name)}\nIssue: #${task.item.number}\nJudul: ${safe(task.item.title)}\nPrioritas: ${priority(task.item) === "HIGH" ? "Tinggi" : priority(task.item) === "MEDIUM" ? "Sedang" : priority(task.item) === "LOW" ? "Rendah" : priority(task.item)}\nDependensi: ${dependency}\n${safe(task.item.html_url)}`;
+}
+
+async function reply(ctx: Context, message: string): Promise<void> {
+  let remaining = safe(message);
+  while (remaining.length) {
+    let length = Math.min(3500, remaining.length);
+    if (length < remaining.length && /[\uD800-\uDBFF]/.test(remaining[length - 1])) length--;
+    await ctx.reply(remaining.slice(0, length), { link_preview_options: { is_disabled: true } });
+    remaining = remaining.slice(length);
+  }
+}
+
+async function main() {
+  if (process.platform === "linux" && process.env.AI_ORCHESTRATOR_POLLING_LOCK !== "held") {
+    throw new Error("Start the Linux bot with bun run telegram so the polling lock is held.");
+  }
+  const { botToken, adminId } = loadTelegramConfig();
+  const config = loadConfig();
+  const client = new GitHubClient(config);
+  const bot = new Bot(botToken);
+  const configuredWorkspaceRoot = process.env.WORKSPACE_ROOT?.trim() || "./workspaces";
+  const state = await AutomationState.open(configuredWorkspaceRoot);
+  const workspaceRoot = await realpath(resolve(configuredWorkspaceRoot));
+  const autoRepos = new Set((process.env.AI_AUTO_REPOS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean));
+  if ([...autoRepos].some((name) => !/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(name))) throw new Error("AI_AUTO_REPOS must contain explicit owner/repository names.");
+  let enabled = false;
+  const notifyAdmin = async (message: string, signal?: AbortSignal) => {
+    const clean = safe(message);
+    for (let offset = 0; offset < clean.length; offset += 3500) {
+      // grammY types its abort polyfill; Bun's native signal implements the consumed API.
+      const telegramSignal = signal as unknown as Parameters<typeof bot.api.sendMessage>[3];
+      await bot.api.sendMessage(adminId, clean.slice(offset, offset + 3500), { link_preview_options: { is_disabled: true } }, telegramSignal);
+    }
+  };
+  const gitManager = new GitManagement(config, client, workspaceRoot, autoRepos);
+  const ai = new TelegramAI(client, config, reply, notifyAdmin, () => !enabled && !state.pending && !gitManager.active, async (task, model) => {
+    if (!autoRepos.has(task.project.full_name.toLowerCase())) {
+      void ai.executeAutomatic(task, model);
+      return;
+    }
+    await state.reserve(task, model, join(workspaceRoot, `repo-${task.project.id}`));
+    try {
+      void ai.executeAutomatic(task, model).then((result) => completeTask(task, result)).catch(async () => {
+        await state.interrupt("Eksekusi manual terputus. Periksa workspace sebelum melanjutkan.");
+      });
+    } catch (error) {
+      await state.interrupt("Eksekusi manual tidak dapat dimulai. Periksa workspace sebelum melanjutkan.");
+      throw error;
+    }
+  });
+  const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
+    async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), { reply_markup: keyboard }); },
+    (ctx) => action(ctx, "resume"));
+  let stopping = false;
+  let generation = 0;
+  let running = false;
+  let lastCheck = "Belum pernah";
+  let lastMonitorError = "Tidak ada";
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
+
+  async function completeTask(task: Task, result: { status: string; result: string; workspace?: string }): Promise<void> {
+    await state.finish(result.status as "Completed" | "Failed" | "Stopped" | "Timed out", result.result, result.workspace);
+    enabled = false;
+    generation++;
+    try { await gitUi.notifyResult(); }
+    catch { console.error("[WARN] Could not deliver Git review buttons. Use /git and /result."); }
+  }
+
+  function eligible(data: Awaited<ReturnType<typeof fetchSnapshot>>): Task[] {
+    return data.ready.filter((task) => autoRepos.has(task.project.full_name.toLowerCase())
+      && dependencyStatus(task) === "ELIGIBLE" && !excludedTask(task) && !state.hasAttempted(task));
+  }
+
+  async function fetchSnapshot() {
+    const projects = await client.projects();
+    return { projects, ...await readTasks(client, projects, config.readyLabel) };
+  }
+  let pending: ReturnType<typeof fetchSnapshot> | undefined;
+  function snapshot() {
+    if (!pending) pending = fetchSnapshot().finally(() => { pending = undefined; });
+    return pending;
+  }
+
+  async function tick(): Promise<void> {
+    if (!enabled || running || stopping) return;
+    running = true;
+    const currentGeneration = generation;
+    try {
+      const data = await snapshot();
+      if (!enabled || stopping || currentGeneration !== generation) return;
+      lastCheck = new Date().toISOString();
+      lastMonitorError = "Tidak ada";
+      const candidate = eligible(data)[0];
+      if (!candidate || state.pending || ai.execution.busy || gitManager.active) return;
+      const model = ai.selectedModel();
+      if (!model) throw new Error("Belum ada Model untuk eksekusi otomatis.");
+      await state.reserve(candidate, model, join(workspaceRoot, `repo-${candidate.project.id}`));
+      if (!enabled || stopping || currentGeneration !== generation) {
+        await state.finish("Stopped", "Dijeda setelah pemilihan, sebelum pengodean.");
+        return;
+      }
+      const result = await ai.executeAutomatic(candidate, model);
+      await completeTask(candidate, result);
+    } catch {
+      enabled = false;
+      generation++;
+      if (!ai.execution.busy) {
+        try { await state.interrupt("Pengiriman tugas otomatis terputus. Periksa workspace dan log sebelum melanjutkan."); }
+        catch { console.error("[WARN] Could not persist interrupted automatic task state."); }
+      }
+      lastMonitorError = "Pemilihan otomatis atau pembaruan status gagal. Scheduler dijeda; periksa /status, /result, dan workspace.";
+      console.error("[WARN] Otomatis scheduler failed and paused. Raw errors omitted; inspect state and workspace.");
+      try { await bot.api.sendMessage(adminId, lastMonitorError); } catch { /* Status remains available through /status. */ }
+    } finally { running = false; }
+  }
+
+  bot.use(async (ctx, next) => {
+    if (ctx.from?.id !== adminId || ctx.chat?.type !== "private" || ctx.chat.id !== adminId) {
+      if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: "Akses ditolak. Gunakan chat pribadi administrator." });
+      else if (ctx.message) await ctx.reply("Akses ditolak. Hanya chat pribadi administrator.");
+      return;
+    }
+    await next();
+  });
+
+  async function action(ctx: Context, command: string): Promise<void> {
+    if (gitCommands.includes(command)) { await gitUi.handle(ctx, command); return; }
+    if (command === "result" && state.pending?.result) { await reply(ctx, state.pending.result); return; }
+    if (aiCommands.includes(command) && command !== "stop") {
+      const argument = ctx.message?.text?.split(/\s+/).slice(1).join(" ") ?? "";
+      await ai.handle(ctx, command, argument);
+      return;
+    }
+    if (command === "start") {
+      await ctx.reply("AI ORCHESTRATOR\n\nPengodean manual dan eksekusi berurutan dikendalikan administrator.\nPilih tindakan:", { reply_markup: menu() });
+      return;
+    }
+    if (command === "help") { await reply(ctx, help); return; }
+    if (command === "run") {
+      if (enabled) { await reply(ctx, "Scheduler otomatis sudah berjalan."); return; }
+      if (state.pending) { await reply(ctx, "Tugas menunggu tinjauan. Selesaikan workspace lalu gunakan /resume."); return; }
+      if (ai.execution.busy || gitManager.active) { await reply(ctx, "Eksekusi atau aksi Git sedang berjalan. Tunggu hingga selesai."); return; }
+      if (!autoRepos.size) { await reply(ctx, "Tetapkan daftar izin AI_AUTO_REPOS sebelum mengaktifkan eksekusi otomatis."); return; }
+      const model = ai.selectedModel();
+      if (!model) { await reply(ctx, "Pilih Model dengan /model sebelum mengaktifkan eksekusi otomatis."); return; }
+      autoConfirmation = { kind: "run", nonce: crypto.randomUUID().slice(0, 12), model, expires: Date.now() + 5 * 60_000 };
+      await ctx.reply(`Aktifkan eksekusi otomatis setiap 60 detik untuk ${[...autoRepos].join(", ")} menggunakan ${model}? Satu issue yang memenuhi syarat dijalankan setiap kali, lalu dijeda untuk ditinjau. Tidak ada penulisan ke GitHub.`, { reply_markup: new InlineKeyboard().text("Konfirmasi mode otomatis", `auto:run:${autoConfirmation.nonce}`).text("Batal", `auto:cancel:${autoConfirmation.nonce}`) });
+      return;
+    }
+    if (command === "pause") {
+      enabled = false;
+      generation++;
+      autoConfirmation = undefined;
+      await reply(ctx, "Scheduler: Dijeda. Eksekusi aktif berlanjut; gunakan /stop untuk membatalkannya.");
+      return;
+    }
+    if (command === "resume") {
+      const pendingTask = state.pending;
+      if (!pendingTask || pendingTask.status === "running" || ai.execution.busy || gitManager.active) { await reply(ctx, "Belum ada tugas selesai yang siap dikonfirmasi tinjauannya."); return; }
+      if ((pendingTask.outcome === "Completed" || pendingTask.result?.startsWith("AI EXECUTION COMPLETED") || pendingTask.result?.startsWith("EKSEKUSI AI SELESAI")) && !pendingTask.integrated) { await reply(ctx, "Verifikasi integrasi dan tutup issue melalui /git sebelum melanjutkan Scheduler."); return; }
+      if (!await reviewWorkspaceResolved(workspaceRoot, pendingTask.workspace, pendingTask.issue)) { await reply(ctx, "Workspace tertunda masih memiliki perubahan atau berada di Branch issue. Tinjau, integrasikan, atau simpan perubahan, lalu kembalikan clone ke Branch dasar yang bersih sebelum /resume."); return; }
+      autoConfirmation = { kind: "resume", nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
+      await ctx.reply(`Konfirmasikan bahwa ${pendingTask.repository} #${pendingTask.issue} telah ditinjau dan workspace-nya diselesaikan dengan aman? Percobaan sebelumnya tidak akan diulang. Issue berikutnya yang memenuhi syarat dapat dimulai.`, { reply_markup: new InlineKeyboard().text("Konfirmasi tinjauan dan lanjutkan", `auto:resume:${autoConfirmation.nonce}`).text("Batal", `auto:cancel:${autoConfirmation.nonce}`) });
+      return;
+    }
+    if (command === "stop") {
+      enabled = false;
+      generation++;
+      autoConfirmation = undefined;
+      await reply(ctx, ai.execution.stop() ? "Scheduler dijeda; eksekusi aktif sedang dihentikan." : "Scheduler dijeda; tidak ada eksekusi aktif.");
+      return;
+    }
+    if (command === "projects") {
+      const projects = await client.projects();
+      await reply(ctx, `REPOSITORY (${projects.length})\n\n${projects.map((project) => project.full_name).join("\n") || "Tidak ada Repository yang memenuhi syarat."}`);
+      return;
+    }
+    if (command === "status") {
+      let github = "Tidak tersedia";
+      let counts = "Repository: UNKNOWN\nTugas Ready: UNKNOWN";
+      try {
+        const data = await snapshot();
+        github = "Terhubung";
+        counts = `Repository: ${data.projects.length}\nTugas Ready: ${data.ready.length}\nMemenuhi syarat: ${data.ready.filter((task) => dependencyStatus(task) === "ELIGIBLE").length}\nTerhambat: ${data.ready.filter((task) => dependencyStatus(task) === "BLOCKED").length}\nDependensi belum diketahui: ${data.ready.filter((task) => dependencyStatus(task) === "UNKNOWN").length}`;
+      } catch { github = "Tidak tersedia (periksa konfigurasi, izin, jaringan, atau batas permintaan)"; }
+      const pendingTask = state.pending;
+      await reply(ctx, `AI ORCHESTRATOR\n\nSistem: Aktif\nGitHub: ${github}\nScheduler: ${enabled ? "Otomatis" : "Dijeda"}\nTugas aktif/tinjauan: ${pendingTask ? `${pendingTask.repository} #${pendingTask.issue} (${pendingTask.status === "running" ? "berjalan" : pendingTask.status === "review" ? "menunggu tinjauan" : "terputus"}; integrasi ${pendingTask.integrated ? "terverifikasi" : "tertunda"})` : "Tidak ada"}\nAksi Git: ${gitManager.active ? "Aktif" : "Siaga"}\nPemeriksaan berlangsung: ${running ? "Ya" : "Tidak"}\nAI Developer: ${ai.execution.busy ? "Aktif" : "Siaga"}\nAI Reviewer: Belum dikonfigurasi\n\n${counts}\nPemeriksaan Scheduler terakhir: ${lastCheck}\nPemberitahuan Scheduler: ${lastMonitorError}`);
+      return;
+    }
+    const data = await snapshot();
+    if (command === "queue") {
+      const items = eligible(data);
+      await reply(ctx, `ANTREAN OTOMATIS (${items.length})\n\n${items.map(taskText).join("\n\n") || "Tidak ada issue yang memenuhi syarat dan belum dicoba dalam AI_AUTO_REPOS."}`);
+      return;
+    }
+    if (command === "next") {
+      const first = data.ready[0];
+      const eligible = data.ready.find((task) => dependencyStatus(task) === "ELIGIBLE");
+      await reply(ctx, `KANDIDAT PRIORITAS BERIKUTNYA\n\n${first ? taskText(first) : "Tidak ada issue Ready."}\n\nKANDIDAT BERIKUTNYA YANG MEMENUHI SYARAT\n\n${eligible ? taskText(eligible) : "Tidak ada. Tugas terhambat dan yang belum diketahui dikecualikan."}\n\nKelayakan hanya mencakup penghambat GitHub bawaan. Tidak ada eksekusi.`);
+      return;
+    }
+    const tasks = command === "ready" ? data.ready : data.tasks;
+    await reply(ctx, `${command === "ready" ? "TUGAS READY" : "ISSUE TERBUKA"} (${tasks.length})\n\n${tasks.map(taskText).join("\n\n") || "Tidak ada issue yang cocok."}`);
+  }
+
+  for (const command of ["start", "status", "projects", "tasks", "ready", "next", "queue", "run", "pause", "resume", "stop", "help", ...gitCommands, ...aiCommands.filter((name) => name !== "stop")]) {
+    bot.command(command, (ctx) => action(ctx, command));
+  }
+  bot.on("callback_query:data", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const command = ctx.callbackQuery.data;
+    if (command.startsWith("ai:")) await ai.handle(ctx, "callback", command.slice(3));
+    else if (command.startsWith("git:")) await gitUi.callback(ctx, command.slice(4));
+    else if (command.startsWith("auto:")) {
+      const [, kind, nonce] = command.split(":");
+      const confirmation = autoConfirmation;
+      if (!confirmation || nonce !== confirmation.nonce || confirmation.expires < Date.now()) { await reply(ctx, "Konfirmasi mode otomatis kedaluwarsa. Mulai lagi."); return; }
+      autoConfirmation = undefined;
+      if (kind === "cancel") { await reply(ctx, "Konfirmasi mode otomatis dibatalkan."); return; }
+      if (kind !== confirmation.kind) { await reply(ctx, "Konfirmasi mode otomatis tidak valid."); return; }
+      if (kind === "run") {
+        if (enabled || state.pending || ai.execution.busy || confirmation.model !== ai.selectedModel()) { await reply(ctx, "Status Scheduler berubah. Gunakan /run lagi."); return; }
+      } else {
+        const pendingTask = state.pending;
+        if (!pendingTask || pendingTask.status === "running" || ai.execution.busy || gitManager.active || ((pendingTask.outcome === "Completed" || pendingTask.result?.startsWith("AI EXECUTION COMPLETED") || pendingTask.result?.startsWith("EKSEKUSI AI SELESAI")) && !pendingTask.integrated) || !await reviewWorkspaceResolved(workspaceRoot, pendingTask.workspace, pendingTask.issue)) { await reply(ctx, "Status workspace, integrasi, atau Scheduler berubah. Tinjau sebelum /resume."); return; }
+        await state.resolveReview();
+      }
+      enabled = true;
+      generation++;
+      await reply(ctx, "Scheduler otomatis diaktifkan. Satu tugas yang memenuhi syarat akan dimulai, lalu dijeda untuk tinjauan manual.");
+      void tick();
+    }
+    else if (["status", "projects", "ready", "next", "queue", "run", "pause", "resume", "stop", ...gitCommands, ...aiCommands].includes(command)) await action(ctx, command);
+    else await reply(ctx, "Aksi menu tidak dikenal. Gunakan /start untuk menu terbaru.");
+  });
+  bot.on("message:text", async (ctx) => { if (!await gitUi.revisionText(ctx, ctx.message.text)) await reply(ctx, "Gunakan /help untuk melihat perintah yang tersedia."); });
+  bot.catch(async ({ ctx }) => {
+    console.error("[WARN] Telegram command failed. Raw errors are omitted to protect credentials.");
+    if (ctx.from?.id === adminId && ctx.chat?.type === "private" && ctx.chat.id === adminId) {
+      try { await reply(ctx, "Permintaan gagal. Periksa koneksi GitHub/Telegram, izin token, dan batas API. Coba lagi nanti."); }
+      catch { console.error("[WARN] Could not deliver the error response to the administrator."); }
+    }
+  });
+
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    enabled = false;
+    generation++;
+    ai.execution.stop();
+    if (timer) clearInterval(timer);
+    if (bot.isRunning()) await bot.stop();
+  }
+  const shutdown = () => { void stop().catch(() => console.error("[WARN] Telegram shutdown failed.")); };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  try {
+    await bot.start({
+      drop_pending_updates: true,
+      allowed_updates: ["message", "callback_query"],
+      onStart: () => {
+        console.log("[OK] Telegram connected. Scheduler: Dijeda. Administrator private chat only.");
+        timer = setInterval(() => { void tick(); }, 60_000);
+      },
+    });
+  } finally {
+    await stop();
+    process.removeListener("SIGINT", shutdown);
+    process.removeListener("SIGTERM", shutdown);
+  }
+}
+
+main().catch(() => {
+  console.error("[ERROR] Telegram bot could not start or polling stopped. Check TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_ID, GITHUB_TOKEN, network access, and that only one bot instance is running. Raw errors are omitted to protect credentials.");
+  process.exitCode = 1;
+});
