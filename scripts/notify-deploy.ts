@@ -1,3 +1,12 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+try {
+  const path = resolve(process.env.WORKSPACE_ROOT?.trim() || "./workspaces", ".automation", "telegram-settings.json");
+  const settings = JSON.parse(await readFile(path, "utf8"));
+  if (settings?.version === 1 && settings.notifications?.deployment === false) process.exit(0);
+} catch { /* Existing default sends deployment notifications. */ }
+
 const message = process.env.DEPLOY_MESSAGE?.trim();
 const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
 const chatId = process.env.TELEGRAM_ADMIN_ID?.trim();

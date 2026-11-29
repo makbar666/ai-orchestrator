@@ -9,13 +9,19 @@ import type { Task } from "./scheduler";
 
 export const gitCommands = ["git", "diff", "commit", "push", "pr", "close"];
 
-function buttons(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text("Lihat Perubahan", "git:diff").text("Commit", "git:commit").row()
-    .text("Push ke GitHub", "git:push").text("Commit & Push", "git:commit_push").row()
-    .text("Buat Pull Request", "git:pr").text("Simpan untuk Nanti", "git:save").row()
-    .text("Minta Revisi", "git:revision").text("Tutup Issue", "git:close").row()
-    .text("Lanjutkan Scheduler", "git:resume");
+function buttons(allowed: (key: string) => boolean): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const [key, label, data] of [
+    ["git_diff", "Lihat Perubahan", "git:diff"], ["git_commit", "Commit", "git:commit"],
+    ["git_push", "Push ke GitHub", "git:push"], ["git_commit_push", "Commit & Push", "git:commit_push"],
+    ["git_pr", "Buat Pull Request", "git:pr"], ["git_save", "Simpan untuk Nanti", "git:save"],
+    ["git_revision", "Minta Revisi", "git:revision"], ["git_close", "Tutup Issue", "git:close"],
+    ["git_resume", "Lanjutkan Scheduler", "git:resume"],
+  ]) if (allowed(key)) {
+    if (keyboard.inline_keyboard.length) keyboard.row();
+    keyboard.text(label, data);
+  }
+  return keyboard;
 }
 
 export class TelegramGit {
@@ -27,15 +33,19 @@ export class TelegramGit {
     private state: AutomationState, private manager: GitManagement, private execution: OpenCodeExecution,
     private client: GitHubClient, private github: Config,
     private send: (ctx: Context, message: string) => Promise<void>,
-    private notify: (message: string, signal?: AbortSignal) => Promise<void>,
+    private notify: (message: string, signal?: AbortSignal, kind?: string) => Promise<boolean | void>,
     private sendButtons: (message: string, keyboard: InlineKeyboard) => Promise<void>,
     private resume: (ctx: Context) => Promise<void>,
+    private buttonEnabled: (ctx: Context | undefined, key: string) => boolean = () => true,
   ) {}
+
+  clearPending(): void { this.confirmation = undefined; this.revisionInput = undefined; this.revisionConfirmation = undefined; }
 
   async notifyResult(): Promise<void> {
     const pending = this.state.pending;
     if (!pending) return;
-    await this.sendButtons(`TINJAUAN DIPERLUKAN\n\n${pending.repository} #${pending.issue}\nScheduler: Dijeda\nPerubahan lokal disimpan. Pilih aksi Git atau gunakan /git nanti.`, buttons());
+    if (!this.buttonEnabled(undefined, "notification_git_review")) return;
+    await this.sendButtons(`TINJAUAN DIPERLUKAN\n\n${pending.repository} #${pending.issue}\nScheduler: Dijeda\nPerubahan lokal disimpan. Pilih aksi Git atau gunakan /git nanti.`, buttons((key) => this.buttonEnabled(undefined, key)));
   }
 
   async handle(ctx: Context, command: string): Promise<void> {
@@ -111,7 +121,10 @@ export class TelegramGit {
       if (!pending || pending.key !== input.key || pending.status === "running" || this.execution.busy || this.manager.active) throw new Error("Tugas tinjauan berubah. Minta Revisi lagi.");
       const review = await this.manager.inspect(pending);
       this.revisionConfirmation = { key: pending.key, fingerprint: review.fingerprint, instructions, nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
-      await ctx.reply(`KONFIRMASI REVISI AI\n\n${pending.repository} #${pending.issue}\nBranch: ${review.branch}\nInstruksi: ${instructions}\n\nPerubahan lokal yang ada akan disimpan. Tidak ada penulisan Git atau Push.`, { reply_markup: new InlineKeyboard().text("Konfirmasi revisi", `git:confirm_revision:${this.revisionConfirmation.nonce}`).text("Batal", "git:cancel") });
+      const keyboard = new InlineKeyboard();
+      if (this.buttonEnabled(ctx, "git_confirm_revision")) keyboard.text("Konfirmasi revisi", `git:confirm_revision:${this.revisionConfirmation.nonce}`);
+      if (this.buttonEnabled(ctx, "git_cancel")) keyboard.text("Batal", "git:cancel");
+      await ctx.reply(`KONFIRMASI REVISI AI\n\n${pending.repository} #${pending.issue}\nBranch: ${review.branch}\nInstruksi: ${instructions}\n\nPerubahan lokal yang ada akan disimpan. Tidak ada penulisan Git atau Push.`, keyboard.inline_keyboard.length ? { reply_markup: keyboard } : undefined);
     } catch (error) { await this.send(ctx, redact(error instanceof Error ? error.message : "Permintaan revisi gagal.")); }
     return true;
   }
@@ -119,7 +132,8 @@ export class TelegramGit {
   private async menu(ctx: Context): Promise<void> {
     const pending = this.state.pending;
     if (!pending) { await this.send(ctx, "Tidak ada tugas yang menunggu tinjauan Git."); return; }
-    await ctx.reply(`TINJAUAN GIT\n\nRepository: ${pending.repository}\nIssue: #${pending.issue}\nStatus: ${pending.status === "running" ? "berjalan" : pending.status === "review" ? "menunggu tinjauan" : pending.status}${pending.saved ? " (disimpan untuk nanti)" : ""}\nIntegrasi: ${pending.integrated ? "Terverifikasi" : "Tertunda"}\nWorkspace: ${pending.workspace ?? "Belum disiapkan"}\nScheduler: Dijeda`, { reply_markup: buttons() });
+    const keyboard = buttons((key) => this.buttonEnabled(ctx, key));
+    await ctx.reply(`TINJAUAN GIT\n\nRepository: ${pending.repository}\nIssue: #${pending.issue}\nStatus: ${pending.status === "running" ? "berjalan" : pending.status === "review" ? "menunggu tinjauan" : pending.status}${pending.saved ? " (disimpan untuk nanti)" : ""}\nIntegrasi: ${pending.integrated ? "Terverifikasi" : "Tertunda"}\nWorkspace: ${pending.workspace ?? "Belum disiapkan"}\nScheduler: Dijeda`, keyboard.inline_keyboard.length ? { reply_markup: keyboard } : undefined);
   }
 
   private async diff(ctx: Context): Promise<void> {
@@ -145,7 +159,10 @@ export class TelegramGit {
       close: `Tutup Issue #${pending.issue} hanya jika GitHub membuktikan Commit persis dari Branch ini telah di-merge ke ${review.base}.`,
     };
     this.confirmation = { action, key: pending.key, fingerprint: review.fingerprint, nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
-    await ctx.reply(`KONFIRMASI AKSI GIT\n\n${pending.repository} #${pending.issue}\n${details[action]}\n\nHEAD saat ini: ${review.head.slice(0, 12)}\nBerkas berubah: ${review.files.join(", ") || "Tidak ada"}\nGunakan Lihat Perubahan sebelum konfirmasi. Perubahan workspace setelah kartu ini membatalkan konfirmasi.`, { reply_markup: new InlineKeyboard().text("Konfirmasi aksi", `git:confirm:${this.confirmation.nonce}`).text("Batal", "git:cancel") });
+    const keyboard = new InlineKeyboard();
+    if (this.buttonEnabled(ctx, "git_confirm")) keyboard.text("Konfirmasi aksi", `git:confirm:${this.confirmation.nonce}`);
+    if (this.buttonEnabled(ctx, "git_cancel")) keyboard.text("Batal", "git:cancel");
+    await ctx.reply(`KONFIRMASI AKSI GIT\n\n${pending.repository} #${pending.issue}\n${details[action]}\n\nHEAD saat ini: ${review.head.slice(0, 12)}\nBerkas berubah: ${review.files.join(", ") || "Tidak ada"}\nGunakan Lihat Perubahan sebelum konfirmasi. Perubahan workspace setelah kartu ini membatalkan konfirmasi.`, keyboard.inline_keyboard.length ? { reply_markup: keyboard } : undefined);
   }
 
   private async startRevision(ctx: Context, confirmation: { key: string; fingerprint: string; instructions: string }): Promise<void> {

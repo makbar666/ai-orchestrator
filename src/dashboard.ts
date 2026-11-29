@@ -11,6 +11,8 @@ export type DashboardBridge = {
   command(name: string, value?: string): Promise<Card[]>;
   callback(data: string): Promise<Card[]>;
   revision(text: string): Promise<Card[]>;
+  telegramSettings(): unknown;
+  saveTelegramSettings(input: unknown): Promise<unknown>;
   sendCode(code: string): Promise<void>;
 };
 type Session = { csrf: string; expires: number };
@@ -150,6 +152,8 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           return new Response(JSON.stringify({ ok: true }), { headers: { ...headers, "Content-Type": "application/json", "Set-Cookie": `mage_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicRequest ? "; Secure" : ""}` } });
         }
         if (url.pathname === "/api/overview" && request.method === "GET") return json(await bridge.overview());
+        if (url.pathname === "/api/telegram-settings" && request.method === "GET") return json(bridge.telegramSettings());
+        if (url.pathname === "/api/telegram-settings" && request.method === "POST") return json({ settings: await bridge.saveTelegramSettings(await body(request)), message: "Pengaturan Telegram disimpan dan langsung diterapkan." });
         if (url.pathname === "/api/command" && request.method === "POST") {
           const input = await body(request);
           if (typeof input?.name !== "string" || !["status", "projects", "tasks", "ready", "queue", "next", "ai", "models", "model", "execute", "run", "pause", "resume", "stop", "logs", "result", "git", "diff", "commit", "push", "pr", "close"].includes(input.name)) return error("Perintah tidak valid.");

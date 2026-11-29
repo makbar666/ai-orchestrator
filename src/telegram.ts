@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { GitManagement } from "./git-management";
 import { gitCommands, TelegramGit } from "./telegram-git";
 import { startDashboard, type DashboardBridge } from "./dashboard";
+import { preset, telegramSettingDefinitions, TelegramSettingsStore, type TelegramSettings } from "./telegram-settings";
 
 const help = "/start - Menu utama\n/status - Status sistem\n/projects - Repository\n/tasks - Issue terbuka\n/ready - Issue Ready\n/next - Kandidat berikutnya\n/queue - Antrean tugas otomatis\n/run - Konfirmasi mode otomatis\n/pause - Jeda tugas baru\n/resume - Konfirmasi tinjauan dan lanjutkan\n/ai - Status AI\n/models - Model tersedia\n/model <id> - Pilih Model\n/execute - Pilih dan konfirmasi satu issue Ready\n/stop - Hentikan eksekusi dan jeda\n/logs - Log eksekusi terbaru\n/result - Hasil terakhir\n/git - Tinjau perubahan lokal dan aksi Git\n/diff - Lihat diff Git\n/commit - Konfirmasi Commit lokal\n/push - Konfirmasi Push Branch AI\n/pr - Konfirmasi pembuatan Pull Request\n/close - Konfirmasi penutupan issue setelah merge\n/help - Daftar perintah";
 
@@ -18,15 +19,23 @@ function safe(value: unknown): string {
   return redact(value);
 }
 
-function menu(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text("Status Sistem", "status").text("Repository", "projects").row()
-    .text("Tugas Ready", "ready").text("Tugas Berikutnya", "next").row()
-    .text("Jalankan Scheduler", "run").text("Jeda Scheduler", "pause").row()
-    .text("Status AI", "ai").text("Pilih Model", "models").row()
-    .text("Jalankan Tugas", "execute").text("Hentikan AI", "stop").row()
-    .text("Log Eksekusi", "logs").text("Hasil Terakhir", "result").row()
-    .text("Tinjauan Git", "git");
+function menu(allowed: (key: string) => boolean, dashboardUrl: string): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const [key, label] of [
+    ["status", "Status Sistem"], ["projects", "Repository"], ["ready", "Tugas Ready"],
+    ["next", "Tugas Berikutnya"], ["run", "Jalankan Scheduler"], ["pause", "Jeda Scheduler"],
+    ["ai", "Status AI"], ["models", "Pilih Model"], ["execute", "Jalankan Tugas"],
+    ["stop", "Hentikan AI"], ["logs", "Log Eksekusi"], ["result", "Hasil Terakhir"],
+    ["git", "Tinjauan Git"],
+  ]) if (allowed(key)) {
+    if (keyboard.inline_keyboard.length) keyboard.row();
+    keyboard.text(label, key);
+  }
+  if (dashboardUrl) {
+    if (keyboard.inline_keyboard.length) keyboard.row();
+    keyboard.url("Buka Dasbor Web", dashboardUrl);
+  }
+  return keyboard;
 }
 
 function taskText(task: Task): string {
@@ -56,17 +65,29 @@ async function main() {
   const bot = new Bot(botToken);
   const configuredWorkspaceRoot = process.env.WORKSPACE_ROOT?.trim() || "./workspaces";
   const state = await AutomationState.open(configuredWorkspaceRoot);
+  const settings = await TelegramSettingsStore.open(configuredWorkspaceRoot);
   const workspaceRoot = await realpath(resolve(configuredWorkspaceRoot));
+  const publicHost = process.env.DASHBOARD_PUBLIC_HOST?.trim().toLowerCase() ?? "";
+  const dashboardUrl = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(publicHost) ? `https://${publicHost}` : "";
   const autoRepos = new Set((process.env.AI_AUTO_REPOS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean));
   if ([...autoRepos].some((name) => !/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(name))) throw new Error("AI_AUTO_REPOS must contain explicit owner/repository names.");
   let enabled = false;
-  const notifyAdmin = async (message: string, signal?: AbortSignal) => {
+  const sendAdmin = async (message: string, signal?: AbortSignal) => {
     const clean = safe(message);
     for (let offset = 0; offset < clean.length; offset += 3500) {
       // grammY types its abort polyfill; Bun's native signal implements the consumed API.
       const telegramSignal = signal as unknown as Parameters<typeof bot.api.sendMessage>[3];
       await bot.api.sendMessage(adminId, clean.slice(offset, offset + 3500), { link_preview_options: { is_disabled: true } }, telegramSignal);
     }
+  };
+  const notifyAdmin = async (message: string, signal?: AbortSignal, kind = "execution_success"): Promise<boolean | void> => {
+    if (!settings.enabled("notifications", kind)) return false;
+    await sendAdmin(message, signal);
+  };
+  const buttonEnabled = (ctx: Context | undefined, key: string): boolean => {
+    if (ctx && !ctx.chat) return true; // Web Dashboard retains its own controls.
+    if (key === "notification_git_review") return settings.enabled("notifications", "git_review");
+    return settings.enabled("buttons", key);
   };
   const gitManager = new GitManagement(config, client, workspaceRoot, autoRepos);
   const ai = new TelegramAI(client, config, reply, notifyAdmin, () => !enabled && !state.pending && !gitManager.active, async (task, model) => {
@@ -83,10 +104,10 @@ async function main() {
       await state.interrupt("Eksekusi manual tidak dapat dimulai. Periksa workspace sebelum melanjutkan.");
       throw error;
     }
-  });
+  }, (ctx, key) => buttonEnabled(ctx, key));
   const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
-    async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), { reply_markup: keyboard }); },
-    (ctx) => action(ctx, "resume"));
+    async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), keyboard.inline_keyboard.length ? { reply_markup: keyboard } : {}); },
+    (ctx) => action(ctx, "resume"), buttonEnabled);
   let stopping = false;
   let generation = 0;
   let running = false;
@@ -94,6 +115,32 @@ async function main() {
   let lastMonitorError = "Tidak ada";
   let timer: ReturnType<typeof setInterval> | undefined;
   let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
+
+  async function syncTelegramMenus(value: TelegramSettings): Promise<void> {
+    await bot.api.setMyCommands(telegramSettingDefinitions.commands
+      .filter(([key]) => value.commands[key])
+      .map(([command, description]) => ({ command, description })), { scope: { type: "chat", chat_id: adminId } });
+    if (dashboardUrl) await bot.api.setChatMenuButton({ chat_id: adminId, menu_button: { type: "web_app", text: "Buka Dasbor Web", web_app: { url: dashboardUrl } } });
+  }
+
+  async function updateTelegramSettings(input: unknown): Promise<TelegramSettings> {
+    const previous = settings.snapshot();
+    const requested = input && typeof input === "object" && "preset" in input
+      ? (Object.keys(input).length === 1 && (input.preset === "notification_only" || input.preset === "full_control") ? preset(input.preset) : undefined)
+      : input;
+    if (!requested) throw new Error("Preset Telegram tidak valid.");
+    const next = await settings.replace(requested);
+    autoConfirmation = undefined;
+    ai.clearPending();
+    gitUi.clearPending();
+    try { await syncTelegramMenus(next); }
+    catch (error) {
+      await settings.replace(previous);
+      try { await syncTelegramMenus(previous); } catch { /* The next update retries Telegram registration. */ }
+      throw error;
+    }
+    return next;
+  }
 
   async function completeTask(task: Task, result: { status: string; result: string; workspace?: string }): Promise<void> {
     await state.finish(result.status as "Completed" | "Failed" | "Stopped" | "Timed out", result.result, result.workspace);
@@ -147,7 +194,7 @@ async function main() {
       }
       lastMonitorError = "Pemilihan otomatis atau pembaruan status gagal. Scheduler dijeda; periksa /status, /result, dan workspace.";
       console.error("[WARN] Otomatis scheduler failed and paused. Raw errors omitted; inspect state and workspace.");
-      try { await bot.api.sendMessage(adminId, lastMonitorError); } catch { /* Status remains available through /status. */ }
+      try { await notifyAdmin(lastMonitorError, undefined, "scheduler_error"); } catch { /* Status remains available through /status. */ }
     } finally { running = false; }
   }
 
@@ -169,10 +216,13 @@ async function main() {
       return;
     }
     if (command === "start") {
-      await ctx.reply("AI ORCHESTRATOR\n\nPengodean manual dan eksekusi berurutan dikendalikan administrator.\nPilih tindakan:", { reply_markup: menu() });
+      await ctx.reply("AI ORCHESTRATOR\n\nPengodean manual dan eksekusi berurutan dikendalikan administrator.\nPilih tindakan:", { reply_markup: menu((key) => buttonEnabled(ctx, key), dashboardUrl) });
       return;
     }
-    if (command === "help") { await reply(ctx, help); return; }
+    if (command === "help") {
+      await reply(ctx, help.split("\n").filter((line) => settings.enabled("commands", line.match(/^\/(\w+)/)?.[1] ?? "")).join("\n"));
+      return;
+    }
     if (command === "run") {
       if (enabled) { await reply(ctx, "Scheduler otomatis sudah berjalan."); return; }
       if (state.pending) { await reply(ctx, "Tugas menunggu tinjauan. Selesaikan workspace lalu gunakan /resume."); return; }
@@ -181,7 +231,10 @@ async function main() {
       const model = ai.selectedModel();
       if (!model) { await reply(ctx, "Pilih Model dengan /model sebelum mengaktifkan eksekusi otomatis."); return; }
       autoConfirmation = { kind: "run", nonce: crypto.randomUUID().slice(0, 12), model, expires: Date.now() + 5 * 60_000 };
-      await ctx.reply(`Aktifkan eksekusi otomatis setiap 60 detik untuk ${[...autoRepos].join(", ")} menggunakan ${model}? Satu issue yang memenuhi syarat dijalankan setiap kali, lalu dijeda untuk ditinjau. Tidak ada penulisan ke GitHub.`, { reply_markup: new InlineKeyboard().text("Konfirmasi mode otomatis", `auto:run:${autoConfirmation.nonce}`).text("Batal", `auto:cancel:${autoConfirmation.nonce}`) });
+      const keyboard = new InlineKeyboard();
+      if (buttonEnabled(ctx, "auto_run_confirm")) keyboard.text("Konfirmasi mode otomatis", `auto:run:${autoConfirmation.nonce}`);
+      if (buttonEnabled(ctx, "auto_cancel")) keyboard.text("Batal", `auto:cancel:${autoConfirmation.nonce}`);
+      await ctx.reply(`Aktifkan eksekusi otomatis setiap 60 detik untuk ${[...autoRepos].join(", ")} menggunakan ${model}? Satu issue yang memenuhi syarat dijalankan setiap kali, lalu dijeda untuk ditinjau. Tidak ada penulisan ke GitHub.`, keyboard.inline_keyboard.length ? { reply_markup: keyboard } : undefined);
       return;
     }
     if (command === "pause") {
@@ -197,7 +250,10 @@ async function main() {
       if ((pendingTask.outcome === "Completed" || pendingTask.result?.startsWith("AI EXECUTION COMPLETED") || pendingTask.result?.startsWith("EKSEKUSI AI SELESAI")) && !pendingTask.integrated) { await reply(ctx, "Verifikasi integrasi dan tutup issue melalui /git sebelum melanjutkan Scheduler."); return; }
       if (!await reviewWorkspaceResolved(workspaceRoot, pendingTask.workspace, pendingTask.issue)) { await reply(ctx, "Workspace tertunda masih memiliki perubahan atau berada di Branch issue. Tinjau, integrasikan, atau simpan perubahan, lalu kembalikan clone ke Branch dasar yang bersih sebelum /resume."); return; }
       autoConfirmation = { kind: "resume", nonce: crypto.randomUUID().slice(0, 12), expires: Date.now() + 5 * 60_000 };
-      await ctx.reply(`Konfirmasikan bahwa ${pendingTask.repository} #${pendingTask.issue} telah ditinjau dan workspace-nya diselesaikan dengan aman? Percobaan sebelumnya tidak akan diulang. Issue berikutnya yang memenuhi syarat dapat dimulai.`, { reply_markup: new InlineKeyboard().text("Konfirmasi tinjauan dan lanjutkan", `auto:resume:${autoConfirmation.nonce}`).text("Batal", `auto:cancel:${autoConfirmation.nonce}`) });
+      const keyboard = new InlineKeyboard();
+      if (buttonEnabled(ctx, "auto_resume_confirm")) keyboard.text("Konfirmasi tinjauan dan lanjutkan", `auto:resume:${autoConfirmation.nonce}`);
+      if (buttonEnabled(ctx, "auto_cancel")) keyboard.text("Batal", `auto:cancel:${autoConfirmation.nonce}`);
+      await ctx.reply(`Konfirmasikan bahwa ${pendingTask.repository} #${pendingTask.issue} telah ditinjau dan workspace-nya diselesaikan dengan aman? Percobaan sebelumnya tidak akan diulang. Issue berikutnya yang memenuhi syarat dapat dimulai.`, keyboard.inline_keyboard.length ? { reply_markup: keyboard } : undefined);
       return;
     }
     if (command === "stop") {
@@ -241,7 +297,7 @@ async function main() {
   }
 
   for (const command of ["start", "status", "projects", "tasks", "ready", "next", "queue", "run", "pause", "resume", "stop", "help", ...gitCommands, ...aiCommands.filter((name) => name !== "stop")]) {
-    bot.command(command, (ctx) => action(ctx, command));
+    bot.command(command, (ctx) => settings.enabled("commands", command) ? action(ctx, command) : reply(ctx, "Perintah Telegram ini dinonaktifkan. Buka Pengaturan Telegram di Dasbor Web."));
   }
   async function handleCallback(ctx: Context, command: string): Promise<void> {
     if (command.startsWith("ai:")) await ai.handle(ctx, "callback", command.slice(3));
@@ -268,11 +324,37 @@ async function main() {
     else if (["status", "projects", "ready", "next", "queue", "run", "pause", "resume", "stop", ...gitCommands, ...aiCommands].includes(command)) await action(ctx, command);
     else await reply(ctx, "Aksi menu tidak dikenal. Gunakan /start untuk menu terbaru.");
   }
+  function telegramCallbackAllowed(data: string, ctx: Context): boolean {
+    if (settings.changedAt && (ctx.callbackQuery?.message?.date ?? 0) <= settings.changedAt) return false;
+    if (data.startsWith("ai:")) {
+      const kind = data.split(":")[1];
+      const key = ({ models: "ai_model_page", select: "ai_model_select", tasks: "ai_task_page", task: "ai_task_select", confirm: "ai_execute_confirm", cancel: "ai_cancel" } as Record<string, string>)[kind];
+      return Boolean(key) && buttonEnabled(ctx, key);
+    }
+    if (data.startsWith("git:")) {
+      const kind = data.split(":")[1];
+      const key = ({ diff: "git_diff", commit: "git_commit", push: "git_push", commit_push: "git_commit_push", pr: "git_pr", save: "git_save", revision: "git_revision", close: "git_close", resume: "git_resume", confirm: "git_confirm", confirm_revision: "git_confirm_revision", cancel: "git_cancel" } as Record<string, string>)[kind];
+      return Boolean(key) && buttonEnabled(ctx, key);
+    }
+    if (data.startsWith("auto:")) {
+      const kind = data.split(":")[1];
+      if (kind === "cancel") return settings.enabled("buttons", "auto_cancel");
+      return (kind === "run" || kind === "resume") && buttonEnabled(ctx, kind === "run" ? "auto_run_confirm" : "auto_resume_confirm");
+    }
+    return buttonEnabled(ctx, data);
+  }
   bot.on("callback_query:data", async (ctx) => {
+    if (!telegramCallbackAllowed(ctx.callbackQuery.data, ctx)) {
+      await ctx.answerCallbackQuery({ text: "Tombol Telegram ini dinonaktifkan. Buka Dasbor Web." });
+      return;
+    }
     await ctx.answerCallbackQuery();
     await handleCallback(ctx, ctx.callbackQuery.data);
   });
-  bot.on("message:text", async (ctx) => { if (!await gitUi.revisionText(ctx, ctx.message.text)) await reply(ctx, "Gunakan /help untuk melihat perintah yang tersedia."); });
+  bot.on("message:text", async (ctx) => {
+    if (buttonEnabled(ctx, "git_revision") && await gitUi.revisionText(ctx, ctx.message.text)) return;
+    await reply(ctx, "Gunakan /help untuk melihat perintah yang tersedia.");
+  });
   bot.catch(async ({ ctx }) => {
     console.error("[WARN] Telegram command failed. Raw errors are omitted to protect credentials.");
     if (ctx.from?.id === adminId && ctx.chat?.type === "private" && ctx.chat.id === adminId) {
@@ -320,7 +402,9 @@ async function main() {
       await gitUi.revisionText(webContext(cards), text);
       return cards;
     },
-    sendCode: (code) => notifyAdmin(`Kode masuk Dashboard MageTask: ${code}. Berlaku 5 menit. Jangan bagikan kode ini.`),
+    telegramSettings: () => ({ definitions: telegramSettingDefinitions, settings: settings.snapshot() }),
+    saveTelegramSettings: updateTelegramSettings,
+    sendCode: (code) => sendAdmin(`Kode masuk Dashboard MageTask: ${code}. Berlaku 5 menit. Jangan bagikan kode ini.`),
   };
   const dashboard = startDashboard(config, bridge);
 
@@ -338,6 +422,8 @@ async function main() {
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
   try {
+    try { await syncTelegramMenus(settings.snapshot()); }
+    catch { console.error("[WARN] Telegram menu registration failed. Retry after changing settings."); }
     await bot.start({
       drop_pending_updates: true,
       allowed_updates: ["message", "callback_query"],
