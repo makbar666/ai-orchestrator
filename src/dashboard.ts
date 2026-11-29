@@ -1,0 +1,195 @@
+import { timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { GitHubClient } from "./github";
+import type { Config } from "./config";
+import { redact } from "./secrets";
+
+type Card = { text: string; buttons?: { text: string; data: string }[] };
+export type DashboardBridge = {
+  overview(): Promise<unknown>;
+  command(name: string, value?: string): Promise<Card[]>;
+  callback(data: string): Promise<Card[]>;
+  revision(text: string): Promise<Card[]>;
+  sendCode(code: string): Promise<void>;
+};
+type Session = { csrf: string; expires: number };
+type TicketInput = { repository: string; number?: number; title: string; body: string; priority: string; ready: boolean };
+const sessionHours = 12 * 60 * 60_000;
+const allowedPriority = new Set(["urgent", "high", "medium", "low", "none"]);
+
+function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status });
+}
+
+function error(message: string, status = 400): Response {
+  return json({ error: message }, status);
+}
+
+function cookie(request: Request, key: string): string {
+  return request.headers.get("cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${key}=`))?.slice(key.length + 1) ?? "";
+}
+
+function equal(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+async function body(request: Request): Promise<any> {
+  if (Number(request.headers.get("content-length") ?? 0) > 16_384) throw new Error("Permintaan terlalu besar.");
+  const raw = await request.text();
+  if (raw.length > 16_384) throw new Error("Permintaan terlalu besar.");
+  try { return JSON.parse(raw); }
+  catch { throw new Error("Format JSON tidak valid."); }
+}
+
+function ticket(data: any): TicketInput {
+  if (!data || typeof data !== "object") throw new Error("Data tiket tidak valid.");
+  const repository = data.repository;
+  const title = data.title;
+  const description = data.body;
+  const priority = data.priority;
+  const number = data.number === undefined ? undefined : Number(data.number);
+  if (typeof repository !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repository)
+    || typeof title !== "string" || !title.trim() || title.length > 256
+    || typeof description !== "string" || description.length > 20_000
+    || typeof priority !== "string" || !allowedPriority.has(priority)
+    || typeof data.ready !== "boolean"
+    || (number !== undefined && (!Number.isSafeInteger(number) || number <= 0))) {
+    throw new Error("Isi tiket tidak valid. Periksa judul, deskripsi, prioritas, dan Repository.");
+  }
+  return { repository, number, title: title.trim(), body: description, priority, ready: data.ready };
+}
+
+export function startDashboard(config: Config, bridge: DashboardBridge): { stop(): void; port: number } {
+  const sessions = new Map<string, Session>();
+  const approvals = new Map<string, { session: string; expires: number; action: string; payload: TicketInput }>();
+  let login: { code: string; expires: number; attempts: number } | undefined;
+  let nextCodeAt = 0;
+  const port = Number(process.env.DASHBOARD_PORT ?? "17834");
+  if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error("DASHBOARD_PORT tidak valid.");
+  const publicHost = process.env.DASHBOARD_PUBLIC_HOST?.trim().toLowerCase() ?? "";
+  if (publicHost && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(publicHost)) throw new Error("DASHBOARD_PUBLIC_HOST tidak valid.");
+  const client = new GitHubClient(config);
+
+  async function issueWrite(action: string, input: TicketInput): Promise<unknown> {
+    if (!config.repos.some((name) => name.toLowerCase() === input.repository.toLowerCase())) throw new Error("Repository tidak ada dalam daftar izin.");
+    const repository = (await client.projects()).find((item) => item.full_name.toLowerCase() === input.repository.toLowerCase());
+    if (!repository) throw new Error("Repository tidak tersedia.");
+    const token = process.env.GITHUB_WRITE_TOKEN?.trim();
+    if (!token) throw new Error("Token tulis GitHub belum dikonfigurasi.");
+    let labels: string[] = [];
+    if (action === "edit") {
+      if (!input.number) throw new Error("Nomor tiket tidak valid.");
+      const existing = await client.issue(repository, input.number);
+      if (existing.pull_request || existing.state !== "open") throw new Error("Hanya issue terbuka yang dapat diedit.");
+      labels = existing.labels.map((label) => typeof label === "string" ? label : label.name ?? "").filter((name) =>
+        name !== config.readyLabel && !/^priority:(urgent|high|medium|low|none)$/i.test(name));
+    }
+    if (input.priority !== "none") labels.push(`priority:${input.priority}`);
+    if (input.ready) labels.push(config.readyLabel);
+    const path = input.number ? `issues/${input.number}` : "issues";
+    const response = await fetch(`https://api.github.com/repos/${input.repository}/${path}`, {
+      method: action === "edit" ? "PATCH" : "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "ai-orchestrator-dashboard" },
+      body: JSON.stringify({ title: input.title, body: input.body, labels }),
+      redirect: "error", signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`GitHub menolak perubahan tiket (HTTP ${response.status}).`);
+    const result = await response.json() as { number: number; html_url: string };
+    return { message: `Issue #${result.number} disimpan.`, url: result.html_url };
+  }
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port,
+    async fetch(request) {
+      const url = new URL(request.url);
+      const host = (request.headers.get("host") ?? "").toLowerCase();
+      const publicRequest = Boolean(publicHost) && host === publicHost;
+      if (!publicRequest && host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return error("Host tidak diizinkan.", 403);
+      const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", ...(publicRequest ? { "Strict-Transport-Security": "max-age=31536000" } : {}) };
+      try {
+        if (url.pathname === "/app.css" || url.pathname === "/app.js") {
+          const file = url.pathname === "/app.css" ? "dashboard.css" : "dashboard.js";
+          return new Response(await readFile(join(import.meta.dir, file)), { headers: { ...headers, "Content-Type": file.endsWith("css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8" } });
+        }
+        if (url.pathname === "/" && request.method === "GET") {
+          return new Response(await readFile(join(import.meta.dir, "dashboard.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+        }
+        if (!url.pathname.startsWith("/api/")) return error("Halaman tidak ditemukan.", 404);
+        if (request.method === "POST") {
+          const origin = request.headers.get("origin");
+          if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}` && (!publicRequest || origin !== `https://${publicHost}`)) return error("Asal permintaan tidak diizinkan.", 403);
+          if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return error("Format permintaan tidak valid.", 415);
+        }
+        if (url.pathname === "/api/code" && request.method === "POST") {
+          if (Date.now() < nextCodeAt) return error("Tunggu sebelum meminta kode baru.", 429);
+          const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0");
+          login = { code, expires: Date.now() + 5 * 60_000, attempts: 0 };
+          nextCodeAt = Date.now() + 60_000;
+          await bridge.sendCode(code);
+          return json({ message: "Kode masuk dikirim ke Telegram administrator." });
+        }
+        if (url.pathname === "/api/login" && request.method === "POST") {
+          const input = await body(request);
+          if (!login || login.expires < Date.now() || login.attempts++ >= 5 || typeof input?.code !== "string" || !equal(input.code, login.code)) return error("Kode salah atau kedaluwarsa.", 401);
+          login = undefined;
+          const id = crypto.randomUUID() + crypto.randomUUID();
+          const csrf = crypto.randomUUID();
+          sessions.set(id, { csrf, expires: Date.now() + sessionHours });
+          return new Response(JSON.stringify({ csrf }), { headers: { ...headers, "Content-Type": "application/json", "Set-Cookie": `mage_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${publicRequest ? "; Secure" : ""}` } });
+        }
+        const id = cookie(request, "mage_session");
+        const session = sessions.get(id);
+        if (!session || session.expires < Date.now()) { sessions.delete(id); return error("Sesi berakhir. Masuk kembali.", 401); }
+        if (request.method === "POST" && !equal(request.headers.get("x-csrf-token") ?? "", session.csrf)) return error("Token CSRF tidak valid.", 403);
+        if (url.pathname === "/api/me" && request.method === "GET") return json({ csrf: session.csrf });
+        if (url.pathname === "/api/logout" && request.method === "POST") {
+          sessions.delete(id);
+          return new Response(JSON.stringify({ ok: true }), { headers: { ...headers, "Content-Type": "application/json", "Set-Cookie": `mage_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicRequest ? "; Secure" : ""}` } });
+        }
+        if (url.pathname === "/api/overview" && request.method === "GET") return json(await bridge.overview());
+        if (url.pathname === "/api/command" && request.method === "POST") {
+          const input = await body(request);
+          if (typeof input?.name !== "string" || !["status", "projects", "tasks", "ready", "queue", "next", "ai", "models", "model", "execute", "run", "pause", "resume", "stop", "logs", "result", "git", "diff", "commit", "push", "pr", "close"].includes(input.name)) return error("Perintah tidak valid.");
+          if (input.value !== undefined && (typeof input.value !== "string" || input.value.length > 256)) return error("Nilai tidak valid.");
+          return json({ cards: await bridge.command(input.name, input.value) });
+        }
+        if (url.pathname === "/api/callback" && request.method === "POST") {
+          const input = await body(request);
+          if (typeof input?.data !== "string" || input.data.length > 256 || !/^(ai|git|auto):[a-z_]+(:[a-zA-Z0-9_-]+)*$/.test(input.data)) return error("Pilihan tidak valid.");
+          return json({ cards: await bridge.callback(input.data) });
+        }
+        if (url.pathname === "/api/revision" && request.method === "POST") {
+          const input = await body(request);
+          if (typeof input?.text !== "string" || !input.text.trim() || input.text.length > 1200) return error("Instruksi revisi tidak valid.");
+          return json({ cards: await bridge.revision(input.text) });
+        }
+        if (url.pathname === "/api/ticket" && request.method === "POST") {
+          const input = await body(request);
+          const action = input?.action;
+          if (action !== "create" && action !== "edit") return error("Aksi tiket tidak valid.");
+          const payload = ticket(input?.ticket);
+          if ((action === "edit") !== Boolean(payload.number)) return error("Nomor tiket tidak valid.");
+          const nonce = crypto.randomUUID();
+          approvals.set(nonce, { session: id, expires: Date.now() + 5 * 60_000, action, payload });
+          return json({ confirmation: nonce, message: `Konfirmasi ${action === "create" ? "pembuatan" : "perubahan"} Issue di ${payload.repository}.` });
+        }
+        if (url.pathname === "/api/ticket/confirm" && request.method === "POST") {
+          const input = await body(request);
+          const approval = approvals.get(input?.confirmation);
+          if (!approval || approval.session !== id || approval.expires < Date.now()) return error("Konfirmasi kedaluwarsa.");
+          approvals.delete(input.confirmation);
+          return json(await issueWrite(approval.action, approval.payload));
+        }
+        return error("Halaman tidak ditemukan.", 404);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "Permintaan gagal.";
+        return error(redact(/\b(tidak|gagal|periksa|salah|kedaluwarsa|diizinkan|tersedia|terlalu|memerlukan|menunggu|dapat|belum)\b/i.test(message) ? message : "Permintaan gagal. Periksa konfigurasi dan coba lagi."), 400);
+      }
+    },
+  });
+  console.log(`[OK] Dashboard listening on 127.0.0.1:${port}`);
+  return { port, stop: () => server.stop() };
+}

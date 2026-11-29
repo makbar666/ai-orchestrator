@@ -1,0 +1,56 @@
+name: Deploy MageTask
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: magetask-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: TypeScript check
+        run: ./node_modules/.bin/tsc --noEmit
+
+  deploy:
+    needs: verify
+    if: (github.event_name == 'workflow_dispatch' && vars.MAGETASK_APPROVED_SHA == github.sha) || (github.event_name == 'push' && vars.MAGETASK_UNATTENDED_DEPLOY == 'enabled')
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://magetask.mageproject.my.id
+    steps:
+      - name: Deploy exact main commit
+        env:
+          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          [[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/magetask_deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/magetask_deploy" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/magetask_deploy" >/dev/null
+          ssh -i "$HOME/.ssh/magetask_deploy" -p 2222 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            magetask-deploy@ssh.instabox.sh "deploy $COMMIT_SHA"

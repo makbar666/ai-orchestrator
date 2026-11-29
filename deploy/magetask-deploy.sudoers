@@ -1,0 +1,1 @@
+magetask-deploy ALL=(user) NOPASSWD: /data/home/.local/bin/magetask-deploy.sh *

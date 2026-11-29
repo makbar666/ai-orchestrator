@@ -1,0 +1,20 @@
+[Unit]
+Description=MageTask Telegram bot and private Web Dashboard
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/data/home/magetask-current
+ExecStart=/usr/local/bin/bun run telegram
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+UMask=0077
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=DASHBOARD_PUBLIC_HOST=magetask.mageproject.my.id
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,7 @@
+/.github/ @makbar666
+/scripts/deploy.sh @makbar666
+/scripts/deploy-gate.sh @makbar666
+/scripts/notify-deploy.ts @makbar666
+/deploy/ @makbar666
+/src/automation-state.ts @makbar666
+/src/git-management.ts @makbar666

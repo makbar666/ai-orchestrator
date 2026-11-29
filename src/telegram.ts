@@ -10,6 +10,7 @@ import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { GitManagement } from "./git-management";
 import { gitCommands, TelegramGit } from "./telegram-git";
+import { startDashboard, type DashboardBridge } from "./dashboard";
 
 const help = "/start - Menu utama\n/status - Status sistem\n/projects - Repository\n/tasks - Issue terbuka\n/ready - Issue Ready\n/next - Kandidat berikutnya\n/queue - Antrean tugas otomatis\n/run - Konfirmasi mode otomatis\n/pause - Jeda tugas baru\n/resume - Konfirmasi tinjauan dan lanjutkan\n/ai - Status AI\n/models - Model tersedia\n/model <id> - Pilih Model\n/execute - Pilih dan konfirmasi satu issue Ready\n/stop - Hentikan eksekusi dan jeda\n/logs - Log eksekusi terbaru\n/result - Hasil terakhir\n/git - Tinjau perubahan lokal dan aksi Git\n/diff - Lihat diff Git\n/commit - Konfirmasi Commit lokal\n/push - Konfirmasi Push Branch AI\n/pr - Konfirmasi pembuatan Pull Request\n/close - Konfirmasi penutupan issue setelah merge\n/help - Daftar perintah";
 
@@ -242,9 +243,7 @@ async function main() {
   for (const command of ["start", "status", "projects", "tasks", "ready", "next", "queue", "run", "pause", "resume", "stop", "help", ...gitCommands, ...aiCommands.filter((name) => name !== "stop")]) {
     bot.command(command, (ctx) => action(ctx, command));
   }
-  bot.on("callback_query:data", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    const command = ctx.callbackQuery.data;
+  async function handleCallback(ctx: Context, command: string): Promise<void> {
     if (command.startsWith("ai:")) await ai.handle(ctx, "callback", command.slice(3));
     else if (command.startsWith("git:")) await gitUi.callback(ctx, command.slice(4));
     else if (command.startsWith("auto:")) {
@@ -268,6 +267,10 @@ async function main() {
     }
     else if (["status", "projects", "ready", "next", "queue", "run", "pause", "resume", "stop", ...gitCommands, ...aiCommands].includes(command)) await action(ctx, command);
     else await reply(ctx, "Aksi menu tidak dikenal. Gunakan /start untuk menu terbaru.");
+  }
+  bot.on("callback_query:data", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await handleCallback(ctx, ctx.callbackQuery.data);
   });
   bot.on("message:text", async (ctx) => { if (!await gitUi.revisionText(ctx, ctx.message.text)) await reply(ctx, "Gunakan /help untuk melihat perintah yang tersedia."); });
   bot.catch(async ({ ctx }) => {
@@ -278,6 +281,49 @@ async function main() {
     }
   });
 
+  const webContext = (cards: { text: string; buttons?: { text: string; data: string }[] }[], text = "") => ({
+    message: { text },
+    reply: async (message: string, options?: { reply_markup?: InlineKeyboard }) => {
+      cards.push({
+        text: safe(message),
+        buttons: options?.reply_markup?.inline_keyboard.flat().filter((button) => "callback_data" in button)
+          .map((button) => ({ text: button.text, data: (button as { callback_data: string }).callback_data })),
+      });
+      return {} as never;
+    },
+  }) as unknown as Context;
+  const bridge: DashboardBridge = {
+    async overview() {
+      const data = await snapshot();
+      const current = state.pending;
+      return {
+        projects: data.projects,
+        tasks: data.tasks.map((task) => ({ repository: task.project.full_name, number: task.item.number, title: task.item.title, body: task.item.body ?? "", labels: task.item.labels, priority: priority(task.item), ready: data.ready.some((item) => item.item.id === task.item.id), url: task.item.html_url })),
+        projectCount: data.projects.length, taskCount: data.tasks.length,
+        scheduler: enabled ? "Berjalan" : "Dijeda", model: ai.selectedModel() || "Belum dipilih",
+        active: ai.execution.busy, pending: current, logs: ai.execution.logs(), result: current?.result ?? ai.execution.latest,
+        activity: current?.history?.slice(-5) ?? [],
+      };
+    },
+    async command(name, value) {
+      const cards: { text: string; buttons?: { text: string; data: string }[] }[] = [];
+      await action(webContext(cards, `/${name}${value ? ` ${value}` : ""}`), name);
+      return cards;
+    },
+    async callback(data) {
+      const cards: { text: string; buttons?: { text: string; data: string }[] }[] = [];
+      await handleCallback(webContext(cards), data);
+      return cards;
+    },
+    async revision(text) {
+      const cards: { text: string; buttons?: { text: string; data: string }[] }[] = [];
+      await gitUi.revisionText(webContext(cards), text);
+      return cards;
+    },
+    sendCode: (code) => notifyAdmin(`Kode masuk Dashboard MageTask: ${code}. Berlaku 5 menit. Jangan bagikan kode ini.`),
+  };
+  const dashboard = startDashboard(config, bridge);
+
   async function stop() {
     if (stopping) return;
     stopping = true;
@@ -285,6 +331,7 @@ async function main() {
     generation++;
     ai.execution.stop();
     if (timer) clearInterval(timer);
+    dashboard.stop();
     if (bot.isRunning()) await bot.stop();
   }
   const shutdown = () => { void stop().catch(() => console.error("[WARN] Telegram shutdown failed.")); };

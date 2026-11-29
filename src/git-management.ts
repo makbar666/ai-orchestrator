@@ -99,6 +99,8 @@ export class GitManagement {
   }
 
   async perform(action: GitAction, pending: PendingTask, expectedFingerprint: string): Promise<string> {
+    try { await lstat(join(this.root, ".automation", "deployment.lock")); throw new Error("Deployment sedang berlangsung. Aksi Git dijeda."); }
+    catch (error: any) { if (error.code !== "ENOENT") throw error; }
     if (this.busy) throw new Error("Aksi Git sedang berlangsung.");
     this.busy = true;
     try {

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@source "./dashboard.html";
+@source "./dashboard.js";
+@layer components {
+  .card { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
+  .label { @apply text-xs font-medium uppercase tracking-wider text-slate-500; }
+  .metric { @apply mt-3 text-3xl font-semibold; }
+  .field { @apply grid gap-2 text-sm font-medium text-slate-700; }
+  .input { @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500; }
+  .primary { @apply rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700; }
+  .secondary { @apply rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50; }
+}
