@@ -190,17 +190,25 @@ export class ImageGenerator {
     try { const info = await new NineRouterClient(this.ai()).imageModelInfo(model); return { supported: info.referenceImages, provider: info.provider }; }
     catch (error) { throw new Error(imageError(error)); }
   }
-  async visionModels(): Promise<{ ids: string[]; discovered: boolean }> {
+  async visionModels(): Promise<{ ids: string[]; unknownIds: string[]; discovered: boolean }> {
     try { return await new NineRouterClient(this.ai()).visionModels(); }
     catch (error) { throw new Error(imageError(error)); }
+  }
+  async testVisionModel(model: string): Promise<{ model: string; verified: boolean; cached: boolean }> {
+    if (!validText(model, 256)) throw new Error("Model vision tidak valid.");
+    const router = new NineRouterClient(this.ai());
+    try {
+      const cached = await router.verifyVisionWithTestImage(model);
+      return { model, verified: true, cached };
+    } catch (error) { throw new Error(imageError(error)); }
   }
   async analyzeTemplateImages(input: { model: string; templateId?: string; referenceImageIds: string[]; uploads: { bytes: Uint8Array; mimeType: string; name: string }[] }): Promise<VisualAnalysis> {
     if (!validText(input.model, 256) || !Array.isArray(input.referenceImageIds) || input.referenceImageIds.length > 5 || !input.referenceImageIds.every((id) => /^[0-9a-f-]{36}$/i.test(id))
       || !Array.isArray(input.uploads) || input.uploads.length > 5 || input.referenceImageIds.length + input.uploads.length < 1 || input.referenceImageIds.length + input.uploads.length > 5) throw new Error("Pilih 1–5 gambar referensi untuk dianalisis.");
     const router = new NineRouterClient(this.ai());
-    const verified = await router.visionModels();
-    if (!verified.ids.includes(input.model)) throw new Error("Model vision tidak terverifikasi atau tidak mendukung analisis gambar di 9Router.");
-    if (!(await router.imageModelInfo(input.model)).vision) throw new Error("9Router tidak mengonfirmasi kemampuan vision Model ini.");
+    const capability = await router.visionCapability(input.model);
+    if (capability === "unsupported") throw new Error("Model ini tidak mendukung vision menurut metadata 9Router. Pilih Model vision lain.");
+    if (capability === "unknown") throw new Error("Kemampuan vision Model ini belum diketahui. Jalankan Uji Vision dengan gambar uji terlebih dahulu.");
     const template = input.templateId ? this.state.templates.find((item) => item.id === input.templateId) : undefined;
     if (input.templateId && !template) throw new Error("Master Referensi tidak ditemukan.");
     if (input.referenceImageIds.some((id) => !template?.referenceImages.some((asset) => asset.id === id))) throw new Error("Gambar referensi yang dipilih tidak valid.");
