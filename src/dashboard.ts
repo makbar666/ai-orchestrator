@@ -15,6 +15,8 @@ export type DashboardBridge = {
   contentAction(input: any): Promise<unknown>;
   images(): unknown;
   imageModels(): Promise<unknown>;
+  imageVisionModels(): Promise<unknown>;
+  analyzeImageTemplate(input: any): Promise<unknown>;
   imageModelReferenceSupport(model: string): Promise<unknown>;
   imageAction(input: any): Promise<unknown>;
   imageFile(id: string, version: number): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }>;
@@ -144,7 +146,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           const origin = request.headers.get("origin");
           if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}` && (!publicRequest || origin !== `https://${publicHost}`)) return error("Asal permintaan tidak diizinkan.", 403);
           const contentType = request.headers.get("content-type")?.split(";")[0];
-          const isImageUpload = url.pathname === "/api/image-generator/templates/file" && contentType === "multipart/form-data";
+          const isImageUpload = ["/api/image-generator/templates/file", "/api/image-generator/templates/analyze"].includes(url.pathname) && contentType === "multipart/form-data";
           if (contentType !== "application/json" && !isImageUpload) return error("Format permintaan tidak valid.", 415);
         }
         if (url.pathname === "/api/code" && request.method === "POST") {
@@ -216,6 +218,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
         }
         if (url.pathname === "/api/image-generator" && request.method === "GET") return json(bridge.images());
         if (url.pathname === "/api/image-generator/models" && request.method === "GET") return json(await bridge.imageModels());
+        if (url.pathname === "/api/image-generator/vision-models" && request.method === "GET") return json(await bridge.imageVisionModels());
         if (url.pathname === "/api/image-generator/model-reference" && request.method === "GET") {
           const model = url.searchParams.get("model") ?? "";
           if (!model || model.length > 256 || /[\u0000-\u001f]/.test(model)) return error("Model gambar tidak valid.");
@@ -228,6 +231,21 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !(file instanceof File) || file.size > 10 * 1024 * 1024) return error("Data unggahan Master Referensi tidak valid.");
           await bridge.uploadImageTemplateFile(id, new Uint8Array(await file.arrayBuffer()), file.type, file.name);
           return json({ message: "Gambar referensi disimpan secara privat." });
+        }
+        if (url.pathname === "/api/image-generator/templates/analyze" && request.method === "POST") {
+          const length = Number(request.headers.get("content-length") ?? 0);
+          if (!length || length > 51 * 1024 * 1024) return error("Ukuran total gambar analisis melebihi batas.", 413);
+          const form = await request.formData(), model = form.get("model"), templateId = form.get("templateId"), idsRaw = form.get("referenceImageIds");
+          let referenceImageIds: unknown;
+          try { referenceImageIds = typeof idsRaw === "string" ? JSON.parse(idsRaw) : null; } catch { referenceImageIds = null; }
+          const files = form.getAll("files");
+          if (typeof model !== "string" || !model || model.length > 256 || /[\u0000-\u001f]/.test(model)
+            || (templateId !== null && (typeof templateId !== "string" || !/^[0-9a-f-]{36}$/i.test(templateId)))
+            || !Array.isArray(referenceImageIds) || referenceImageIds.length > 5 || !referenceImageIds.every((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))
+            || files.length > 5 || !files.every((file) => file instanceof File && file.size <= 10 * 1024 * 1024)
+            || referenceImageIds.length + files.length < 1 || referenceImageIds.length + files.length > 5) return error("Data analisis Master Referensi tidak valid.");
+          const uploads = await Promise.all((files as File[]).map(async (file) => ({ bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type, name: file.name })));
+          return json(await bridge.analyzeImageTemplate({ model, ...(typeof templateId === "string" ? { templateId } : {}), referenceImageIds, uploads }));
         }
         if (url.pathname === "/api/image-generator" && request.method === "POST") {
           const input = await body(request, 32_768);
