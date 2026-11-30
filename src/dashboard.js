@@ -14,6 +14,7 @@ let contentState = null;
 let contentRefreshing = false;
 let imageState = null;
 let imageRefreshing = false;
+let pendingImageAnalysis = null;
 
 // Modal Functions
 function openTicketModal(ticketData = null) {
@@ -728,6 +729,22 @@ async function refreshImages() {
   } finally { imageRefreshing = false; }
 }
 
+async function loadImageVisionModels() {
+  const select = byId("template-vision-model");
+  try {
+    const data = await api("/api/image-generator/vision-models", undefined, true);
+    select.replaceChildren();
+    const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = data.ids?.length ? "Pilih Model vision" : "Model vision terverifikasi tidak tersedia"; select.append(placeholder);
+    for (const id of data.ids || []) { const option = document.createElement("option"); option.value = id; option.textContent = id; select.append(option); }
+  } catch (error) { select.replaceChildren(); const option = document.createElement("option"); option.value = ""; option.textContent = `Model vision tidak dapat dimuat: ${error.message}`; select.append(option); }
+}
+
+function updateTemplateMode() {
+  const automatic = byId("template-mode").value === "automatic";
+  byId("template-analysis-controls").classList.toggle("hidden", !automatic);
+  if (automatic) loadImageVisionModels();
+}
+
 function renderImageTemplates(templates) {
   const list = byId("image-template-list"); if (!list) return;
   list.replaceChildren();
@@ -750,6 +767,8 @@ function editImageTemplate(template) {
   byId("image-template-id").value = template.id; byId("template-name").value = template.name; byId("template-description").value = template.description;
   byId("template-colors").value = template.brandColors; byId("template-typography").value = template.typography; byId("template-style").value = template.visualStyle;
   byId("template-prompt").value = template.masterPrompt; byId("template-negative").value = template.negativeInstructions; byId("template-active").checked = template.active;
+  byId("template-mode").value = template.configurationMode || "manual"; updateTemplateMode(); pendingImageAnalysis = null;
+  byId("template-analysis-status").textContent = template.analysis ? `Analisis tersimpan dari ${template.analysis.model} · ${new Date(template.analysis.createdAt).toLocaleString("id-ID")}. Analisis ulang hanya berjalan saat tombol ditekan.` : "Analisis belum dijalankan.";
   byId("template-files").value = ""; const files = byId("template-current-files"); files.replaceChildren();
   for (const asset of template.referenceImages) {
     const label = document.createElement("label"); label.className = "settings-option";
@@ -761,8 +780,32 @@ function editImageTemplate(template) {
 }
 
 function resetImageTemplate() {
-  byId("image-template-form").reset(); byId("image-template-id").value = ""; byId("template-active").checked = true; byId("template-current-files").replaceChildren();
+  byId("image-template-form").reset(); byId("image-template-id").value = ""; byId("template-active").checked = true; byId("template-current-files").replaceChildren(); pendingImageAnalysis = null; byId("template-analysis-status").textContent = "Analisis belum dijalankan."; updateTemplateMode();
 }
+
+byId("template-analyze").addEventListener("click", async () => {
+  const templateId = byId("image-template-id").value;
+  const referenceImageIds = [...byId("template-current-files").querySelectorAll("input[data-asset-id]:checked")].map((input) => input.dataset.assetId);
+  const files = [...byId("template-files").files];
+  if (!byId("template-vision-model").value) { notice("Pilih Model vision terverifikasi dari 9Router."); return; }
+  if (referenceImageIds.length + files.length < 1 || referenceImageIds.length + files.length > 5) { notice("Pilih 1–5 gambar referensi untuk analisis."); return; }
+  const form = new FormData(); form.append("model", byId("template-vision-model").value); if (templateId) form.append("templateId", templateId); form.append("referenceImageIds", JSON.stringify(referenceImageIds));
+  for (const file of files) form.append("files", file);
+  byId("template-analysis-status").textContent = "Mengirim gambar ke Model vision untuk satu kali analisis…";
+  const response = await run(() => api("/api/image-generator/templates/analyze", form));
+  if (!response?.result) return;
+  pendingImageAnalysis = response;
+  const result = response.result;
+  byId("template-colors").value = result.brandColors.map((color) => `${color.name} (${color.hex}) — ${color.role}`).join("\n").slice(0, 1000);
+  byId("template-typography").value = result.typography;
+  byId("template-style").value = result.visualStyle;
+  byId("template-prompt").value = result.masterPrompt;
+  byId("template-negative").value = result.negativePrompt;
+  byId("template-description").value = [byId("template-description").value, `Komposisi: ${result.layoutComposition}`, `Latar dan ilustrasi: ${result.backgroundIllustration}`].filter(Boolean).join("\n\n").slice(0, 2000);
+  byId("template-mode").value = "automatic";
+  updateTemplateMode();
+  byId("template-analysis-status").textContent = `Hasil dari ${response.model} siap ditinjau dan diedit. ${response.usage?.totalTokens == null ? "Penggunaan token tidak tersedia." : `${response.usage.totalTokens} token tercatat.`} Belum disimpan.`;
+});
 
 async function refreshReferenceCompatibility() {
   const note = byId("image-reference-note"), template = imageState?.templates.find((item) => item.id === byId("image-template").value);
@@ -929,13 +972,15 @@ byId("image-template-form").addEventListener("submit", async (event) => {
   const referenceImageIds = [...byId("template-current-files").querySelectorAll("input[data-asset-id]:checked")].map((input) => input.dataset.assetId);
   const files = [...byId("template-files").files];
   if (referenceImageIds.length + files.length > 5) { notice("Satu Master Referensi maksimal memiliki 5 gambar."); return; }
-  const template = { ...(id ? { id } : {}), name: byId("template-name").value, description: byId("template-description").value, brandColors: byId("template-colors").value, typography: byId("template-typography").value, visualStyle: byId("template-style").value, masterPrompt: byId("template-prompt").value, negativeInstructions: byId("template-negative").value, active: byId("template-active").checked, referenceImageIds };
+  const template = { ...(id ? { id } : {}), name: byId("template-name").value, description: byId("template-description").value, brandColors: byId("template-colors").value, typography: byId("template-typography").value, visualStyle: byId("template-style").value, masterPrompt: byId("template-prompt").value, negativeInstructions: byId("template-negative").value, active: byId("template-active").checked, configurationMode: byId("template-mode").value, ...(pendingImageAnalysis ? { analysis: pendingImageAnalysis } : {}), referenceImageIds };
   const saved = await run(() => api("/api/image-generator", { action: "template_save", template }));
   if (!saved?.result?.id) return;
   try { await uploadTemplateFiles(saved.result.id, files); notice("Master Referensi dan gambar berhasil disimpan."); resetImageTemplate(); await refreshImages(); }
   catch (error) { notice(`Template tersimpan, tetapi unggahan gambar belum lengkap: ${error.message}`); await refreshImages(); }
 });
 byId("template-reset").addEventListener("click", resetImageTemplate);
+byId("template-mode").addEventListener("change", updateTemplateMode);
+updateTemplateMode();
 byId("image-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const [contentJobId, contentVersion] = byId("image-source").value.split(":");
