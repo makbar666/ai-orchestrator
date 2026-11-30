@@ -3,91 +3,299 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MageTask · Dasbor</title>
+  <title>MageTask · Operations Dashboard</title>
   <link rel="stylesheet" href="/app.css">
   <script defer src="/app.js"></script>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900">
-  <section id="login" class="min-h-screen flex items-center justify-center p-5">
-    <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-[.25em] text-indigo-600">MageTask</p>
-      <h1 class="mt-3 text-2xl font-semibold">Masuk ke Dasbor</h1>
-      <p class="mt-2 text-sm text-slate-500">Kode masuk dikirim ke chat pribadi Telegram administrator.</p>
-      <button id="request-code" class="mt-7 w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700">Kirim kode masuk</button>
-      <form id="login-form" class="mt-5 space-y-3">
-        <label for="code" class="block text-sm font-medium">Kode 8 digit</label>
-        <input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required class="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-indigo-500">
-        <button class="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm font-semibold hover:bg-slate-50">Masuk</button>
+<body class="min-h-screen bg-slate-950 text-slate-100">
+  <section id="login" class="min-h-screen flex items-center justify-center p-5 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900/80 backdrop-blur-xl p-8 shadow-2xl">
+      <div class="flex items-center gap-2 mb-6">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center">
+          <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+        </div>
+        <p class="text-sm font-bold uppercase tracking-wider text-emerald-400">MageTask</p>
+      </div>
+      <h1 class="text-2xl font-bold text-white">Masuk ke Dashboard</h1>
+      <p class="mt-2 text-sm text-slate-400">Kode masuk dikirim ke chat pribadi Telegram administrator.</p>
+      <button id="request-code" class="mt-6 w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-500 transition-colors">Kirim kode masuk</button>
+      <form id="login-form" class="mt-5 space-y-4">
+        <div>
+          <label for="code" class="block text-sm font-medium text-slate-300 mb-2">Kode 8 digit</label>
+          <input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors w-full">
+        </div>
+        <button class="w-full rounded-lg border border-slate-600 bg-slate-800 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-700 transition-colors">Masuk</button>
       </form>
-      <p id="login-message" class="mt-4 text-sm text-slate-600" role="status"></p>
+      <p id="login-message" class="mt-4 text-sm text-slate-400" role="status"></p>
     </div>
   </section>
-  <div id="app" class="hidden min-h-screen md:flex">
-    <aside class="w-full shrink-0 border-b border-slate-200 bg-white p-5 md:fixed md:inset-y-0 md:w-60 md:border-b-0 md:border-r">
-      <div class="flex items-center justify-between">
-        <div><p class="text-xs font-bold uppercase tracking-[.25em] text-indigo-600">MageTask</p><p class="mt-1 text-sm text-slate-500">AI Orchestrator</p></div>
-        <button id="logout" class="text-xs text-slate-500 hover:text-slate-900">Keluar</button>
+  <div id="app" class="hidden min-h-screen">
+    <aside class="fixed inset-y-0 left-0 w-20 border-r border-slate-800 bg-slate-900/95 backdrop-blur-xl flex flex-col items-center py-6 z-50">
+      <div class="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center mb-8">
+        <svg class="w-6 h-6 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
       </div>
-      <nav id="nav" class="mt-7 grid grid-cols-2 gap-1 md:grid-cols-1" aria-label="Navigasi utama">
-        <button data-page="dashboard" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Dasbor</button>
-        <button data-page="projects" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Proyek</button>
-        <button data-page="tickets" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Tiket</button>
-        <button data-page="ai" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Kontrol AI</button>
-        <button data-page="git" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Pengelola Git</button>
-        <button data-page="logs" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Log</button>
-        <button data-page="telegram-settings" class="nav rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-100">Pengaturan Telegram</button>
+      <nav id="nav" class="flex-1 flex flex-col gap-2 w-full px-3" aria-label="Navigasi utama">
+        <button data-page="dashboard" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Dasbor">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        </button>
+        <button data-page="projects" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Proyek">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+        </button>
+        <button data-page="tickets" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Tiket">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+        </button>
+        <button data-page="ai" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Kontrol AI">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+        </button>
+        <button data-page="git" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Git">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+        </button>
+        <button data-page="logs" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Log">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        </button>
+        <button data-page="telegram-settings" class="nav group relative flex items-center justify-center w-full h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors" title="Telegram">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+        </button>
       </nav>
-      <p class="mt-8 text-xs leading-relaxed text-slate-400">Akses privat untuk administrator. Satu scheduler untuk Web dan Telegram.</p>
+      <button id="logout" class="w-12 h-12 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors flex items-center justify-center" title="Keluar">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+      </button>
     </aside>
-    <main class="w-full px-5 py-7 md:ml-60 md:px-10 md:py-10">
-      <div class="mx-auto max-w-5xl">
-        <div class="mb-7 flex items-center justify-between gap-4">
-          <div><p class="text-xs font-semibold uppercase tracking-[.2em] text-indigo-600">Ruang kerja administrator</p><h2 id="page-title" class="mt-1 text-2xl font-semibold">Dasbor</h2></div>
-          <span id="connection" class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Terhubung</span>
-        </div>
-        <p id="notice" class="mb-4 hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status"></p>
-        <section id="page-dashboard" class="page space-y-6">
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div class="card"><p class="label">Repository</p><p id="project-count" class="metric">–</p></div>
-            <div class="card"><p class="label">Tiket terbuka</p><p id="task-count" class="metric">–</p></div>
-            <div class="card"><p class="label">Scheduler</p><p id="scheduler-status" class="metric text-lg">–</p></div>
-            <div class="card"><p class="label">Model aktif</p><p id="active-model" class="mt-3 break-all text-base font-semibold">–</p></div>
+    <main class="ml-20 min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+      <header class="sticky top-0 z-40 border-b border-slate-800 bg-slate-900/80 backdrop-blur-xl">
+        <div class="flex items-center justify-between px-8 py-4">
+          <div class="flex-1">
+            <div class="flex items-center gap-3">
+              <h2 id="page-title" class="text-xl font-bold text-white">Operations Dashboard</h2>
+              <span class="text-sm text-slate-500">·</span>
+              <p class="text-sm text-slate-400" id="current-date">Monday, April 8, 2026 · Real-time overview</p>
+            </div>
           </div>
-          <div class="card"><h3 class="font-semibold">Aktivitas terbaru</h3><p id="recent-activity" class="mt-3 whitespace-pre-wrap text-sm text-slate-600">Belum ada aktivitas.</p></div>
+          <div class="flex items-center gap-4">
+            <div class="relative">
+              <input type="search" placeholder="Search vehicles, trips, or more..." class="w-80 rounded-lg border border-slate-700 bg-slate-800/50 pl-10 pr-16 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+              <svg class="absolute left-3 top-2.5 w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <kbd class="absolute right-3 top-2 rounded bg-slate-700 px-1.5 py-0.5 text-xs text-slate-400">⌘K</kbd>
+            </div>
+            <button class="relative w-10 h-10 rounded-lg bg-slate-800/50 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+              <span class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full ring-2 ring-slate-900"></span>
+            </button>
+            <span id="connection" class="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">Terhubung</span>
+            <div class="flex items-center gap-3 pl-4 border-l border-slate-800">
+              <div class="text-right">
+                <p class="text-sm font-medium text-white">Admin</p>
+                <p class="text-xs text-slate-400">Administrator</p>
+              </div>
+              <div class="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center text-white font-semibold text-sm">
+                AD
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+      <div class="px-8 py-6">
+        <p id="notice" class="mb-6 hidden rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-400" role="status"></p>
+        <section id="page-dashboard" class="page space-y-6">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <button class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium flex items-center gap-2">All <span class="px-2 py-0.5 rounded-full bg-slate-700 text-xs">10</span></button>
+              <button class="px-4 py-2 rounded-lg bg-transparent text-slate-400 text-sm font-medium hover:bg-slate-800 hover:text-white transition-colors flex items-center gap-2">Active <span class="px-2 py-0.5 rounded-full bg-slate-800 text-xs">6</span></button>
+              <button class="px-4 py-2 rounded-lg bg-transparent text-slate-400 text-sm font-medium hover:bg-slate-800 hover:text-white transition-colors flex items-center gap-2">Idle <span class="px-2 py-0.5 rounded-full bg-slate-800 text-xs">2</span></button>
+              <button class="px-4 py-2 rounded-lg bg-transparent text-slate-400 text-sm font-medium hover:bg-slate-800 hover:text-white transition-colors flex items-center gap-2">Maintenance <span class="px-2 py-0.5 rounded-full bg-slate-800 text-xs">1</span></button>
+            </div>
+            <div class="flex items-center gap-3">
+              <label class="flex items-center gap-2 text-sm text-slate-300">
+                <input type="checkbox" class="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0">
+                Show routes
+              </label>
+              <label class="flex items-center gap-2 text-sm text-slate-300">
+                <input type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0">
+                Show alerts
+              </label>
+              <select class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                <option>Last 7 days</option>
+                <option>Last 30 days</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm relative overflow-hidden">
+              <div class="relative z-10">
+                <div class="flex items-center justify-between mb-2">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Repository</p>
+                  <div class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                  </div>
+                </div>
+                <p id="project-count" class="text-3xl font-bold text-white mb-1">–</p>
+                <p class="text-xs text-emerald-400 flex items-center gap-1">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                  Active projects
+                </p>
+              </div>
+            </div>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm relative overflow-hidden">
+              <div class="relative z-10">
+                <div class="flex items-center justify-between mb-2">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Tiket terbuka</p>
+                  <div class="w-8 h-8 rounded-lg bg-blue-500/20 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                  </div>
+                </div>
+                <p id="task-count" class="text-3xl font-bold text-white mb-1">–</p>
+                <p class="text-xs text-slate-400">Pending tasks</p>
+              </div>
+            </div>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm relative overflow-hidden">
+              <div class="relative z-10">
+                <div class="flex items-center justify-between mb-2">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Scheduler</p>
+                  <div class="w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                  </div>
+                </div>
+                <p id="scheduler-status" class="text-lg font-bold text-white mb-1">–</p>
+                <p class="text-xs text-slate-400">System status</p>
+              </div>
+            </div>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm relative overflow-hidden">
+              <div class="relative z-10">
+                <div class="flex items-center justify-between mb-2">
+                  <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Model aktif</p>
+                  <div class="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                  </div>
+                </div>
+                <p id="active-model" class="text-base font-semibold text-white break-all">–</p>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Aktivitas terbaru</h3>
+            <p id="recent-activity" class="whitespace-pre-wrap text-sm text-slate-400">Belum ada aktivitas.</p>
+          </div>
         </section>
-        <section id="page-projects" class="page hidden"><div class="card"><h3 class="font-semibold">Repository yang diizinkan</h3><div id="project-list" class="mt-4 divide-y divide-slate-100"></div></div></section>
-        <section id="page-tickets" class="page hidden space-y-5">
-          <div class="card"><h3 class="font-semibold">Buat atau edit tiket</h3><p class="mt-1 text-sm text-slate-500">Perubahan GitHub memerlukan konfirmasi terpisah.</p>
-            <form id="ticket-form" class="mt-5 grid gap-4">
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Repository<select id="ticket-repo" required class="input"></select></label><label class="field">Nomor issue untuk edit (kosong untuk baru)<input id="ticket-number" class="input" type="number" min="1"></label></div>
-              <label class="field">Judul<input id="ticket-title" class="input" maxlength="256" required></label>
-              <label class="field">Deskripsi<textarea id="ticket-body" class="input min-h-28" maxlength="20000"></textarea></label>
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Prioritas<select id="ticket-priority" class="input"><option value="none">Tanpa prioritas</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select></label><label class="flex items-end gap-2 pb-3 text-sm"><input id="ticket-ready" type="checkbox" class="size-4"> Label Ready</label></div>
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Pelaksanaan<select id="ticket-mode" class="input"><option value="run_now">Jalankan sekarang</option><option value="scheduled">Terjadwal</option><option value="backlog">Backlog</option></select></label><label id="ticket-time-field" class="field hidden">Waktu (Asia/Makassar, WITA)<input id="ticket-time" class="input" type="datetime-local"></label></div>
-              <p class="text-xs text-slate-500">Tugas hanya dimulai saat scheduler aktif, label Ready ada, dependensi terpenuhi, dan repository diizinkan.</p>
-              <button class="primary w-fit" type="submit">Tinjau perubahan tiket</button>
+        <section id="page-projects" class="page hidden space-y-6">
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Repository yang diizinkan</h3>
+            <div id="project-list" class="divide-y divide-slate-700/50"></div>
+          </div>
+        </section>
+        <section id="page-tickets" class="page hidden space-y-6">
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Tambah Tiket Baru</h3>
+            <form id="ticket-form" class="space-y-4">
+              <div class="grid gap-2 text-sm font-medium text-slate-300">
+                <label for="repo" class="text-slate-300">Repository</label>
+                <select id="repo" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" required><option value="">Pilih repository</option></select>
+              </div>
+              <div class="grid gap-2 text-sm font-medium text-slate-300">
+                <label for="issue-url" class="text-slate-300">GitHub Issue URL</label>
+                <input id="issue-url" type="url" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" placeholder="https://github.com/user/repo/issues/123" required>
+              </div>
+              <div class="grid gap-2 text-sm font-medium text-slate-300">
+                <label for="depends-on" class="text-slate-300">Dependensi (opsional)</label>
+                <input id="depends-on" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" placeholder="Nomor issue, misal: 100">
+                <p class="text-xs text-slate-500">Tugas dimulai jika dependensi terpenuhi.</p>
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed">Tugas hanya dimulai saat scheduler aktif, label Ready ada, dependensi terpenuhi, dan repository diizinkan.</p>
+              <button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95 w-fit" type="submit">Tinjau perubahan tiket</button>
             </form>
           </div>
-          <div class="card"><h3 class="font-semibold">Tiket terbuka</h3><div id="ticket-list" class="mt-4 divide-y divide-slate-100"></div></div>
-          <div class="card"><h3 class="font-semibold">Antrean terjadwal</h3><div id="schedule-list" class="mt-4 divide-y divide-slate-100"></div></div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Tiket terbuka</h3>
+            <div id="ticket-list" class="divide-y divide-slate-700/50"></div>
+          </div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Antrean terjadwal</h3>
+            <div id="schedule-list" class="divide-y divide-slate-700/50"></div>
+          </div>
         </section>
         <section id="page-ai" class="page hidden space-y-5">
-          <div class="card"><h3 class="font-semibold">Model</h3><p class="mt-1 text-sm text-slate-500">Pilih Model 9Router yang tersedia.</p><div class="mt-4 flex flex-wrap gap-2"><button id="models-button" class="secondary">Lihat Model</button><form id="model-form" class="flex gap-2"><input id="model-id" class="input" placeholder="ID Model" required><button class="primary">Pilih Model</button></form></div></div>
-          <div class="card"><h3 class="font-semibold">Eksekusi dan Scheduler</h3><p class="mt-1 text-sm text-slate-500">Setiap eksekusi dan perubahan mode menampilkan konfirmasi yang berlaku singkat.</p><div id="ai-actions" class="mt-4 flex flex-wrap gap-2"><button data-command="execute" class="primary">Jalankan</button><button data-command="run" class="secondary">Mulai</button><button data-command="pause" class="secondary">Jeda</button><button data-command="resume" class="secondary">Lanjutkan</button><button data-command="stop" class="secondary">Hentikan</button></div></div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-2">Model</h3>
+            <p class="text-sm text-slate-400 mb-4">Pilih Model 9Router yang tersedia.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="models-button" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Lihat Model</button>
+              <form id="model-form" class="flex gap-2">
+                <input id="model-id" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" placeholder="ID Model" required>
+                <button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95">Pilih Model</button>
+              </form>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-2">Eksekusi dan Scheduler</h3>
+            <p class="text-sm text-slate-400 mb-4">Setiap eksekusi dan perubahan mode menampilkan konfirmasi yang berlaku singkat.</p>
+            <div id="ai-actions" class="flex flex-wrap gap-2">
+              <button data-command="execute" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95">Jalankan</button>
+              <button data-command="run" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Mulai</button>
+              <button data-command="pause" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Jeda</button>
+              <button data-command="resume" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Lanjutkan</button>
+              <button data-command="stop" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Hentikan</button>
+            </div>
+          </div>
         </section>
-        <section id="page-git" class="page hidden space-y-5"><div class="card"><h3 class="font-semibold">Pengelola Git</h3><p class="mt-1 text-sm text-slate-500">Lihat Diff sebelum Setujui & Push. Konfirmasi memeriksa ulang perubahan dan hanya mendorong Branch AI issue.</p><div id="git-actions" class="mt-4 flex flex-wrap gap-2"><button data-command="git" class="secondary">Tinjauan Git</button><button data-command="diff" class="secondary">Diff</button><button data-callback="git:commit_push" class="primary">Setujui & Push</button><button data-command="commit" class="secondary">Commit</button><button data-command="push" class="secondary">Push</button><button data-command="pr" class="secondary">Pull Request</button><button data-command="close" class="secondary">Tutup Issue</button><button data-callback="git:save" class="secondary">Simpan untuk Nanti</button><button data-callback="git:revision" class="secondary">Minta Revisi</button></div></div><div class="card"><h3 class="font-semibold">Instruksi revisi</h3><form id="revision-form" class="mt-3 grid gap-3"><textarea id="revision-text" class="input min-h-24" maxlength="1200" placeholder="Tulis instruksi setelah memilih Minta Revisi"></textarea><button class="primary w-fit">Tinjau revisi</button></form></div></section>
-        <section id="page-logs" class="page hidden space-y-5"><div class="card"><div class="flex items-center justify-between"><h3 class="font-semibold">Log eksekusi</h3><button data-command="logs" class="text-sm text-indigo-600">Muat ulang</button></div><pre id="logs-content" class="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-4 text-xs text-slate-100"></pre></div><div class="card"><h3 class="font-semibold">Hasil terakhir</h3><pre id="result-content" class="mt-4 whitespace-pre-wrap break-words text-sm text-slate-700"></pre></div></section>
+        <section id="page-git" class="page hidden space-y-5">
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-2">Pengelola Git</h3>
+            <p class="text-sm text-slate-400 mb-4">Lihat Diff sebelum Setujui & Push. Konfirmasi memeriksa ulang perubahan dan hanya mendorong Branch AI issue.</p>
+            <div id="git-actions" class="flex flex-wrap gap-2">
+              <button data-command="git" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Tinjauan Git</button>
+              <button data-command="diff" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Diff</button>
+              <button data-callback="git:commit_push" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95">Setujui & Push</button>
+              <button data-command="commit" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Commit</button>
+              <button data-command="push" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Push</button>
+              <button data-command="pr" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Pull Request</button>
+              <button data-command="close" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Tutup Issue</button>
+              <button data-callback="git:save" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Simpan untuk Nanti</button>
+              <button data-callback="git:revision" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Minta Revisi</button>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-3">Instruksi revisi</h3>
+            <form id="revision-form" class="grid gap-3">
+              <textarea id="revision-text" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors min-h-24" maxlength="1200" placeholder="Tulis instruksi setelah memilih Minta Revisi"></textarea>
+              <button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95 w-fit">Tinjau revisi</button>
+            </form>
+          </div>
+        </section>
+        <section id="page-logs" class="page hidden space-y-5">
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-semibold text-white">Log eksekusi</h3>
+              <button data-command="logs" class="text-sm text-emerald-400 hover:text-emerald-300">Muat ulang</button>
+            </div>
+            <pre id="logs-content" class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-4 text-xs text-slate-300 font-mono border border-slate-800"></pre>
+          </div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-4">Hasil terakhir</h3>
+            <pre id="result-content" class="whitespace-pre-wrap break-words text-sm text-slate-300"></pre>
+          </div>
+        </section>
         <section id="page-telegram-settings" class="page hidden space-y-5">
-          <div class="card">
-            <h3 class="font-semibold">Pengaturan Telegram</h3>
-            <p class="mt-2 text-sm text-slate-600">Atur tombol, perintah, dan notifikasi bot administrator. Perubahan berlaku tanpa restart. Tombol Buka Dasbor Web tetap tersedia di menu chat Telegram. Kode masuk Dasbor selalu dikirim untuk keamanan.</p>
-            <div class="mt-4 flex flex-wrap gap-2"><button id="preset-notification" type="button" class="secondary">Hanya Notifikasi</button><button id="preset-full" type="button" class="secondary">Kontrol Penuh</button></div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+            <h3 class="font-semibold text-white mb-2">Pengaturan Telegram</h3>
+            <p class="text-sm text-slate-400 mb-4">Atur tombol, perintah, dan notifikasi bot administrator. Perubahan berlaku tanpa restart. Tombol Buka Dasbor Web tetap tersedia di menu chat Telegram. Kode masuk Dasbor selalu dikirim untuk keamanan.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="preset-notification" type="button" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Hanya Notifikasi</button>
+              <button id="preset-full" type="button" class="rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500">Kontrol Penuh</button>
+            </div>
           </div>
           <form id="telegram-settings-form" class="space-y-5">
-            <div class="card"><h3 class="font-semibold">Perintah Telegram</h3><div id="settings-commands" class="mt-4 grid gap-3 sm:grid-cols-2"></div></div>
-            <div class="card"><h3 class="font-semibold">Tombol Telegram</h3><div id="settings-buttons" class="mt-4 grid gap-3 sm:grid-cols-2"></div></div>
-            <div class="card"><h3 class="font-semibold">Notifikasi Telegram</h3><div id="settings-notifications" class="mt-4 grid gap-3 sm:grid-cols-2"></div></div>
-            <button type="submit" class="primary">Simpan pengaturan</button>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+              <h3 class="font-semibold text-white mb-4">Perintah Telegram</h3>
+              <div id="settings-commands" class="mt-4 grid gap-3 sm:grid-cols-2"></div>
+            </div>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+              <h3 class="font-semibold text-white mb-4">Tombol Telegram</h3>
+              <div id="settings-buttons" class="mt-4 grid gap-3 sm:grid-cols-2"></div>
+            </div>
+            <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
+              <h3 class="font-semibold text-white mb-4">Notifikasi Telegram</h3>
+              <div id="settings-notifications" class="mt-4 grid gap-3 sm:grid-cols-2"></div>
+            </div>
+            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95">Simpan pengaturan</button>
           </form>
         </section>
         <section id="response" class="mt-6 hidden space-y-3" aria-live="polite"></section>
@@ -96,3 +304,4 @@
   </div>
 </body>
 </html>
+
