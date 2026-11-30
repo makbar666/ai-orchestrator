@@ -4,7 +4,13 @@ let current = null;
 let telegramDefinitions = null;
 const byId = (id) => document.getElementById(id);
 const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
+const researchPages = new Set(["idea-bank", "research-queue", "research-results", "approved-research"]);
 let researchState = null;
+
+function setResearchMenu(open) {
+  byId("research-toggle").setAttribute("aria-expanded", String(open));
+  byId("research-links").hidden = !open;
+}
 
 async function api(path, data) {
   const response = await fetch(path, {
@@ -182,6 +188,7 @@ async function refresh() {
 }
 
 function page(name) {
+  if (researchPages.has(name)) setResearchMenu(true);
   const change = () => {
     for (const section of document.querySelectorAll(".page")) section.classList.toggle("hidden", section.id !== `page-${name}`);
     for (const button of document.querySelectorAll(".nav")) {
@@ -190,6 +197,7 @@ function page(name) {
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
+    byId("research-toggle").classList.toggle("is-active", researchPages.has(name));
     text("page-title", titles[name]);
     byId("response").classList.add("hidden");
   };
@@ -197,7 +205,7 @@ function page(name) {
   else change();
   view = name;
   if (name === "telegram-settings" && csrf) loadTelegramSettings().catch((error) => notice(error.message));
-  if (["idea-bank", "research-queue", "research-results", "approved-research"].includes(name) && csrf) refreshResearch().catch((error) => notice(error.message));
+  if (researchPages.has(name) && csrf) refreshResearch().catch((error) => notice(error.message));
 }
 
 function researchButton(label, callback) {
@@ -390,7 +398,8 @@ byId("login-form").addEventListener("submit", async (event) => {
   } catch (error) { text("login-message", error.message); }
 });
 byId("logout").addEventListener("click", async () => { await run(() => api("/api/logout", {})); location.reload(); });
-for (const button of document.querySelectorAll(".nav")) button.addEventListener("click", () => page(button.dataset.page));
+for (const button of document.querySelectorAll(".nav[data-page]")) button.addEventListener("click", () => page(button.dataset.page));
+byId("research-toggle").addEventListener("click", () => setResearchMenu(byId("research-toggle").getAttribute("aria-expanded") !== "true"));
 byId("preset-notification").addEventListener("click", () => applyTelegramPreset("notification_only"));
 byId("preset-full").addEventListener("click", () => applyTelegramPreset("full_control"));
 byId("telegram-settings-form").addEventListener("submit", async (event) => {
