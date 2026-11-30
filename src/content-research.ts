@@ -50,7 +50,7 @@ function parseResearchContent(content: string): unknown {
   if (json.startsWith("```")) {
     const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(json);
     if (!fence) throw new Error("Respons 9Router bukan JSON yang valid.");
-    json = fence[1];
+    json = fence[1].trim();
   }
   try { return JSON.parse(json); }
   catch { throw new Error("Respons 9Router bukan JSON yang valid."); }
