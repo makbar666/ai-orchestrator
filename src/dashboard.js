@@ -147,7 +147,7 @@ function render(data) {
     const actions = document.createElement("div");
     actions.className = "flex gap-2";
     const reschedule = document.createElement("button");
-    reschedule.className = "rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500";
+    reschedule.className = "secondary";
     reschedule.textContent = "Jadwal ulang";
     reschedule.addEventListener("click", async () => {
       const value = prompt("Waktu baru (WITA, format YYYY-MM-DD HH:mm)", makassarInput(item.schedule.at).replace("T", " "));
@@ -159,7 +159,7 @@ function render(data) {
       await run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "scheduled", at }));
     });
     const cancel = document.createElement("button");
-    cancel.className = "rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500";
+    cancel.className = "secondary";
     cancel.textContent = "Batalkan jadwal";
     cancel.addEventListener("click", () => run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "backlog" })));
     actions.append(reschedule, cancel);

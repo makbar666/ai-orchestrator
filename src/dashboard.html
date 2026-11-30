@@ -176,41 +176,21 @@
             <p id="recent-activity" class="whitespace-pre-wrap text-sm text-slate-400">Belum ada aktivitas.</p>
           </div>
         </section>
-        <section id="page-projects" class="page hidden space-y-6">
-          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
-            <h3 class="font-semibold text-white mb-4">Repository yang diizinkan</h3>
-            <div id="project-list" class="divide-y divide-slate-700/50"></div>
-          </div>
-        </section>
-        <section id="page-tickets" class="page hidden space-y-6">
-          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
-            <h3 class="font-semibold text-white mb-4">Tambah Tiket Baru</h3>
-            <form id="ticket-form" class="space-y-4">
-              <div class="grid gap-2 text-sm font-medium text-slate-300">
-                <label for="repo" class="text-slate-300">Repository</label>
-                <select id="repo" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" required><option value="">Pilih repository</option></select>
-              </div>
-              <div class="grid gap-2 text-sm font-medium text-slate-300">
-                <label for="issue-url" class="text-slate-300">GitHub Issue URL</label>
-                <input id="issue-url" type="url" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" placeholder="https://github.com/user/repo/issues/123" required>
-              </div>
-              <div class="grid gap-2 text-sm font-medium text-slate-300">
-                <label for="depends-on" class="text-slate-300">Dependensi (opsional)</label>
-                <input id="depends-on" class="rounded-lg border border-slate-600 bg-slate-900/50 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors" placeholder="Nomor issue, misal: 100">
-                <p class="text-xs text-slate-500">Tugas dimulai jika dependensi terpenuhi.</p>
-              </div>
-              <p class="text-xs text-slate-400 leading-relaxed">Tugas hanya dimulai saat scheduler aktif, label Ready ada, dependensi terpenuhi, dan repository diizinkan.</p>
-              <button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-emerald-500 active:scale-95 w-fit" type="submit">Tinjau perubahan tiket</button>
+        <section id="page-projects" class="page hidden"><div class="card"><h3 class="font-semibold">Repository yang diizinkan</h3><div id="project-list" class="mt-4 divide-y divide-slate-100"></div></div></section>
+        <section id="page-tickets" class="page hidden space-y-5">
+          <div class="card"><h3 class="font-semibold">Buat atau edit tiket</h3><p class="mt-1 text-sm text-slate-500">Perubahan GitHub memerlukan konfirmasi terpisah.</p>
+            <form id="ticket-form" class="mt-5 grid gap-4">
+              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Repository<select id="ticket-repo" required class="input"></select></label><label class="field">Nomor issue untuk edit (kosong untuk baru)<input id="ticket-number" class="input" type="number" min="1"></label></div>
+              <label class="field">Judul<input id="ticket-title" class="input" maxlength="256" required></label>
+              <label class="field">Deskripsi<textarea id="ticket-body" class="input min-h-28" maxlength="20000"></textarea></label>
+              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Prioritas<select id="ticket-priority" class="input"><option value="none">Tanpa prioritas</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select></label><label class="flex items-end gap-2 pb-3 text-sm"><input id="ticket-ready" type="checkbox" class="size-4"> Label Ready</label></div>
+              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Pelaksanaan<select id="ticket-mode" class="input"><option value="run_now">Jalankan sekarang</option><option value="scheduled">Terjadwal</option><option value="backlog">Backlog</option></select></label><label id="ticket-time-field" class="field hidden">Waktu (Asia/Makassar, WITA)<input id="ticket-time" class="input" type="datetime-local"></label></div>
+              <p class="text-xs text-slate-500">Tugas hanya dimulai saat scheduler aktif, label Ready ada, dependensi terpenuhi, dan repository diizinkan.</p>
+              <button class="primary w-fit" type="submit">Tinjau perubahan tiket</button>
             </form>
           </div>
-          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
-            <h3 class="font-semibold text-white mb-4">Tiket terbuka</h3>
-            <div id="ticket-list" class="divide-y divide-slate-700/50"></div>
-          </div>
-          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
-            <h3 class="font-semibold text-white mb-4">Antrean terjadwal</h3>
-            <div id="schedule-list" class="divide-y divide-slate-700/50"></div>
-          </div>
+          <div class="card"><h3 class="font-semibold">Tiket terbuka</h3><div id="ticket-list" class="mt-4 divide-y divide-slate-100"></div></div>
+          <div class="card"><h3 class="font-semibold">Antrean terjadwal</h3><div id="schedule-list" class="mt-4 divide-y divide-slate-100"></div></div>
         </section>
         <section id="page-ai" class="page hidden space-y-5">
           <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
@@ -273,6 +253,8 @@
             <pre id="result-content" class="whitespace-pre-wrap break-words text-sm text-slate-300"></pre>
           </div>
         </section>
+        <section id="page-git" class="page hidden space-y-5"><div class="card"><h3 class="font-semibold">Pengelola Git</h3><p class="mt-1 text-sm text-slate-500">Lihat Diff sebelum Setujui & Push. Konfirmasi memeriksa ulang perubahan dan hanya mendorong Branch AI issue.</p><div id="git-actions" class="mt-4 flex flex-wrap gap-2"><button data-command="git" class="secondary">Tinjauan Git</button><button data-command="diff" class="secondary">Diff</button><button data-callback="git:commit_push" class="primary">Setujui & Push</button><button data-command="commit" class="secondary">Commit</button><button data-command="push" class="secondary">Push</button><button data-command="pr" class="secondary">Pull Request</button><button data-command="close" class="secondary">Tutup Issue</button><button data-callback="git:save" class="secondary">Simpan untuk Nanti</button><button data-callback="git:revision" class="secondary">Minta Revisi</button></div></div><div class="card"><h3 class="font-semibold">Instruksi revisi</h3><form id="revision-form" class="mt-3 grid gap-3"><textarea id="revision-text" class="input min-h-24" maxlength="1200" placeholder="Tulis instruksi setelah memilih Minta Revisi"></textarea><button class="primary w-fit">Tinjau revisi</button></form></div></section>
+        <section id="page-logs" class="page hidden space-y-5"><div class="card"><div class="flex items-center justify-between"><h3 class="font-semibold">Log eksekusi</h3><button data-command="logs" class="text-sm text-indigo-600">Muat ulang</button></div><pre id="logs-content" class="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-4 text-xs text-slate-100"></pre></div><div class="card"><h3 class="font-semibold">Hasil terakhir</h3><pre id="result-content" class="mt-4 whitespace-pre-wrap break-words text-sm text-slate-700"></pre></div></section>
         <section id="page-telegram-settings" class="page hidden space-y-5">
           <div class="rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm">
             <h3 class="font-semibold text-white mb-2">Pengaturan Telegram</h3>
