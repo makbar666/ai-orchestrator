@@ -45,6 +45,16 @@ export function parseResearchResult(value: unknown): ResearchResult {
   }
   return row as ResearchResult;
 }
+function parseResearchContent(content: string): unknown {
+  let json = content.trim();
+  if (json.startsWith("```")) {
+    const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(json);
+    if (!fence) throw new Error("Respons 9Router bukan JSON yang valid.");
+    json = fence[1].trim();
+  }
+  try { return JSON.parse(json); }
+  catch { throw new Error("Respons 9Router bukan JSON yang valid."); }
+}
 function validateInput(value: unknown): IdeaInput {
   if (!value || typeof value !== "object") throw new Error("Data ide tidak valid.");
   const row = value as Record<string, unknown>;
@@ -182,7 +192,7 @@ export class ContentResearch {
       const response = await fetch(`${config.baseUrl}/chat/completions`, {
         method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({ model: idea.model, max_tokens: idea.maxOutputTokens, stream: false, response_format: { type: "json_object" }, messages: [
-          { role: "system", content: "Anda membantu riset dan perencanaan konten berdasarkan masukan pengguna saja. Anda tidak memiliki akses web. Jangan mengarang sumber atau mengklaim fakta telah diverifikasi melalui riset web. Balas hanya objek JSON dengan tepat kunci summary (string), keyInsights, targetAudience, painPoints, contentAngles, derivedIdeas, formats (semuanya array string). Gunakan Bahasa Indonesia. Jika bukti tidak cukup, nyatakan keterbatasannya dalam summary atau insight." },
+          { role: "system", content: "Anda membantu riset dan perencanaan konten berdasarkan masukan pengguna saja. Anda tidak memiliki akses web. Jangan mengarang sumber atau mengklaim fakta telah diverifikasi melalui riset web. Balas hanya objek JSON mentah tanpa pagar kode Markdown atau komentar, dengan tepat kunci summary (string), keyInsights, targetAudience, painPoints, contentAngles, derivedIdeas, formats (semuanya array string). Gunakan Bahasa Indonesia. Jika bukti tidak cukup, nyatakan keterbatasannya dalam summary atau insight." },
           { role: "user", content: `Judul: ${idea.title}\nDeskripsi: ${idea.description}\nKategori: ${idea.category}\nPrioritas: ${idea.priority}\nTarget audiens: ${idea.targetAudience}\nInstruksi khusus: ${idea.customPrompt}\nTeks referensi: ${idea.referenceText}${revision}` },
         ] }),
       });
@@ -190,7 +200,7 @@ export class ContentResearch {
       const envelope = await response.json() as { choices?: { message?: { content?: unknown } }[]; usage?: unknown };
       const content = envelope.choices?.[0]?.message?.content;
       if (typeof content !== "string") throw new Error("Respons 9Router tidak berisi JSON.");
-      const result = parseResearchResult(JSON.parse(content));
+      const result = parseResearchResult(parseResearchContent(content));
       idea.versions.push({ number: idea.versions.length + 1, createdAt: new Date().toISOString(), model: idea.model, result, usage: usage(envelope.usage), review: "pending" });
       idea.status = "review";
     } catch (error) {
