@@ -433,6 +433,7 @@ async function main() {
     images: () => imageGenerator.snapshot(),
     imageModels: () => imageGenerator.models(),
     imageVisionModels: () => imageGenerator.visionModels(),
+    testImageVision: (model) => imageGenerator.testVisionModel(model),
     analyzeImageTemplate: (input) => imageGenerator.analyzeTemplateImages(input),
     imageModelReferenceSupport: (model) => imageGenerator.modelReferenceSupport(model),
     imageAction: async (input) => {

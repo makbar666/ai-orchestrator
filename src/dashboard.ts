@@ -16,6 +16,7 @@ export type DashboardBridge = {
   images(): unknown;
   imageModels(): Promise<unknown>;
   imageVisionModels(): Promise<unknown>;
+  testImageVision(model: string): Promise<unknown>;
   analyzeImageTemplate(input: any): Promise<unknown>;
   imageModelReferenceSupport(model: string): Promise<unknown>;
   imageAction(input: any): Promise<unknown>;
@@ -219,6 +220,11 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
         if (url.pathname === "/api/image-generator" && request.method === "GET") return json(bridge.images());
         if (url.pathname === "/api/image-generator/models" && request.method === "GET") return json(await bridge.imageModels());
         if (url.pathname === "/api/image-generator/vision-models" && request.method === "GET") return json(await bridge.imageVisionModels());
+        if (url.pathname === "/api/image-generator/test-vision" && request.method === "POST") {
+          const input = await body(request, 2048);
+          if (typeof input?.model !== "string" || !input.model || input.model.length > 256 || /[\u0000-\u001f]/.test(input.model)) return error("Model vision tidak valid.");
+          return json(await bridge.testImageVision(input.model));
+        }
         if (url.pathname === "/api/image-generator/model-reference" && request.method === "GET") {
           const model = url.searchParams.get("model") ?? "";
           if (!model || model.length > 256 || /[\u0000-\u001f]/.test(model)) return error("Model gambar tidak valid.");

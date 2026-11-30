@@ -731,11 +731,15 @@ async function refreshImages() {
 
 async function loadImageVisionModels() {
   const select = byId("template-vision-model");
+  const chosen = select.value;
   try {
     const data = await api("/api/image-generator/vision-models", undefined, true);
     select.replaceChildren();
-    const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = data.ids?.length ? "Pilih Model vision" : "Model vision terverifikasi tidak tersedia"; select.append(placeholder);
-    for (const id of data.ids || []) { const option = document.createElement("option"); option.value = id; option.textContent = id; select.append(option); }
+    const ids = data.ids || [], unknownIds = data.unknownIds || [];
+    const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = ids.length || unknownIds.length ? "Pilih Model vision" : "Model vision tidak tersedia"; select.append(placeholder);
+    for (const id of ids) { const option = document.createElement("option"); option.value = id; option.textContent = `${id} · Terverifikasi`; option.dataset.vision = "supported"; select.append(option); }
+    for (const id of unknownIds) { const option = document.createElement("option"); option.value = id; option.textContent = `${id} · Perlu Uji Vision`; option.dataset.vision = "unknown"; select.append(option); }
+    if (chosen && [...select.options].some((option) => option.value === chosen)) select.value = chosen;
   } catch (error) { select.replaceChildren(); const option = document.createElement("option"); option.value = ""; option.textContent = `Model vision tidak dapat dimuat: ${error.message}`; select.append(option); }
 }
 
@@ -744,6 +748,16 @@ function updateTemplateMode() {
   byId("template-analysis-controls").classList.toggle("hidden", !automatic);
   if (automatic) loadImageVisionModels();
 }
+
+byId("template-test-vision").addEventListener("click", async () => {
+  const model = byId("template-vision-model").value;
+  if (!model) { notice("Pilih Model yang perlu diuji."); return; }
+  byId("template-analysis-status").textContent = "Mengirim gambar uji lingkaran kuning untuk memeriksa pemahaman visual…";
+  const result = await run(() => api("/api/image-generator/test-vision", { model }));
+  if (!result?.verified) return;
+  await loadImageVisionModels(); byId("template-vision-model").value = model;
+  byId("template-analysis-status").textContent = result.cached ? `Kemampuan vision ${model} sudah terverifikasi untuk konfigurasi provider ini.` : `Uji berhasil: ${model} mengenali lingkaran kuning. Kemampuan vision diverifikasi dan disimpan sementara untuk konfigurasi provider ini.`;
+});
 
 function renderImageTemplates(templates) {
   const list = byId("image-template-list"); if (!list) return;
@@ -788,6 +802,7 @@ byId("template-analyze").addEventListener("click", async () => {
   const referenceImageIds = [...byId("template-current-files").querySelectorAll("input[data-asset-id]:checked")].map((input) => input.dataset.assetId);
   const files = [...byId("template-files").files];
   if (!byId("template-vision-model").value) { notice("Pilih Model vision terverifikasi dari 9Router."); return; }
+  if (byId("template-vision-model").selectedOptions[0]?.dataset.vision === "unknown") { notice("Kemampuan Model belum diketahui. Tekan Uji Vision dan tunggu verifikasi berhasil."); return; }
   if (referenceImageIds.length + files.length < 1 || referenceImageIds.length + files.length > 5) { notice("Pilih 1–5 gambar referensi untuk analisis."); return; }
   const form = new FormData(); form.append("model", byId("template-vision-model").value); if (templateId) form.append("templateId", templateId); form.append("referenceImageIds", JSON.stringify(referenceImageIds));
   for (const file of files) form.append("files", file);
