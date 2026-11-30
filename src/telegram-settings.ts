@@ -34,6 +34,7 @@ export const telegramSettingDefinitions = {
     ["execution_failure", "Eksekusi gagal atau dihentikan"],
     ["git_review", "Tinjauan Git diperlukan"], ["scheduler_error", "Scheduler gagal"],
     ["deployment", "Hasil deployment"],
+    ["content_research", "Hasil riset konten"],
   ],
 } as const;
 
@@ -54,7 +55,7 @@ export function preset(name: "notification_only" | "full_control"): TelegramSett
   return result;
 }
 
-function validate(value: unknown): TelegramSettings {
+export function validateTelegramSettings(value: unknown): TelegramSettings {
   if (!value || typeof value !== "object" || (value as { version?: unknown }).version !== 1) throw new Error("Pengaturan Telegram tidak valid.");
   const input = value as Record<string, unknown>;
   if (Object.keys(input).sort().join() !== "buttons,commands,notifications,version") throw new Error("Pengaturan Telegram tidak valid.");
@@ -62,6 +63,7 @@ function validate(value: unknown): TelegramSettings {
     const record = input[group];
     if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error("Pengaturan Telegram tidak valid.");
     const expected = telegramSettingDefinitions[group].map(([key]) => key).sort();
+    if (group === "notifications" && !("content_research" in record)) (record as Record<string, unknown>).content_research = true;
     if (Object.keys(record).sort().join() !== expected.join() || Object.values(record).some((item) => typeof item !== "boolean")) {
       throw new Error("Pilihan pengaturan Telegram tidak valid.");
     }
@@ -82,8 +84,11 @@ export class TelegramSettingsStore {
       if (!file.isFile() || file.isSymbolicLink() || (file.mode & 0o077) || (process.getuid && file.uid !== process.getuid())) {
         throw new Error("Berkas pengaturan Telegram harus privat dan dimiliki user layanan.");
       }
-      store.current = validate(JSON.parse(await readFile(store.path, "utf8")));
+      const raw = JSON.parse(await readFile(store.path, "utf8"));
+      const legacy = raw?.notifications && typeof raw.notifications === "object" && !("content_research" in raw.notifications);
+      store.current = validateTelegramSettings(raw);
       store.updatedAt = Math.floor(file.mtimeMs / 1000);
+      if (legacy) await store.replace(store.current);
     } catch (error: any) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -95,7 +100,7 @@ export class TelegramSettingsStore {
   enabled(group: SettingGroup, key: string): boolean { return (this.current[group] as Record<string, boolean>)[key] === true; }
 
   async replace(value: unknown): Promise<TelegramSettings> {
-    const next = validate(value);
+    const next = validateTelegramSettings(value);
     const write = this.writes.then(async () => {
       const temporary = `${this.path}.${crypto.randomUUID()}.tmp`;
       try {

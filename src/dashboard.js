@@ -3,7 +3,8 @@ let view = "dashboard";
 let current = null;
 let telegramDefinitions = null;
 const byId = (id) => document.getElementById(id);
-const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
+const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
+let researchState = null;
 
 async function api(path, data) {
   const response = await fetch(path, {
@@ -196,6 +197,139 @@ function page(name) {
   else change();
   view = name;
   if (name === "telegram-settings" && csrf) loadTelegramSettings().catch((error) => notice(error.message));
+  if (["idea-bank", "research-queue", "research-results", "approved-research"].includes(name) && csrf) refreshResearch().catch((error) => notice(error.message));
+}
+
+function researchButton(label, callback) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "action-button"; button.textContent = label;
+  button.addEventListener("click", callback);
+  return button;
+}
+
+async function loadResearchModels() {
+  const select = byId("research-model");
+  const chosen = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Pilih model"; select.append(placeholder);
+  try {
+    const data = await api("/api/content-research/models");
+    for (const id of data.ids) { const option = document.createElement("option"); option.value = id; option.textContent = id; select.append(option); }
+    if (chosen && data.ids.includes(chosen)) select.value = chosen;
+    byId("research-model-note").textContent = data.discovered ? "Model tersedia dari 9Router." : "Penemuan model tidak tersedia; hanya model bawaan administrator yang dapat digunakan.";
+  } catch (error) { byId("research-model-note").textContent = `Model belum dapat dimuat: ${error.message}`; }
+}
+
+async function researchAction(input) {
+  if (input.action === "run_now") notice("Riset sedang berjalan. Tunggu hasil dari 9Router...");
+  const result = await run(() => api("/api/content-research", input));
+  await refreshResearch();
+  return Boolean(result);
+}
+
+function researchLocal(iso) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: researchState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
+}
+
+function researchIso(local) {
+  const value = local.replace(" ", "T");
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) throw new Error("Format waktu harus YYYY-MM-DD HH:mm.");
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone: researchState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  let guess = Date.parse(`${value}:00Z`);
+  if (!Number.isFinite(guess)) throw new Error("Waktu tidak valid.");
+  for (let i = 0; i < 3; i++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((part) => [part.type, part.value]));
+    const shown = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
+    guess += Date.parse(`${value}:00Z`) - Date.parse(`${shown}Z`);
+  }
+  const iso = new Date(guess).toISOString();
+  if (researchLocal(iso) !== value || guess <= Date.now()) throw new Error("Pilih waktu lokal yang valid di masa depan.");
+  return iso;
+}
+
+function researchCard(idea) {
+  const row = document.createElement("article"); row.className = "response-card";
+  const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = idea.title;
+  const meta = document.createElement("p"); meta.className = "mt-1 text-sm text-muted";
+  const statuses = { draft: "Draf", backlog: "Backlog", queued: "Terjadwal", running: "Berjalan", review: "Perlu tinjauan", failed: "Gagal" };
+  const priorities = { urgent: "Mendesak", high: "Tinggi", medium: "Sedang", low: "Rendah" };
+  meta.textContent = `${statuses[idea.status]} · ${idea.category} · ${priorities[idea.priority]} · ${idea.model}${idea.scheduledAt ? ` · ${researchLocal(idea.scheduledAt).replace("T", " ")} ${researchState.timeZone}` : ""}`;
+  const description = document.createElement("p"); description.className = "mt-3 whitespace-pre-wrap text-sm"; description.textContent = idea.description;
+  row.append(heading, meta, description);
+  if (idea.error) { const error = document.createElement("p"); error.className = "mt-2 text-sm text-amber-400"; error.textContent = idea.error; row.append(error); }
+  return row;
+}
+
+function scheduleResearch(idea) {
+  const value = prompt(`Waktu riset (${researchState.timeZone}, YYYY-MM-DD HH:mm)`, idea.scheduledAt ? researchLocal(idea.scheduledAt).replace("T", " ") : researchLocal(new Date(Date.now() + 10 * 60_000).toISOString()).replace("T", " "));
+  if (value === null) return;
+  try { researchAction({ action: "schedule", id: idea.id, scheduledAt: researchIso(value) }); }
+  catch (error) { notice(error.message); }
+}
+
+function formatResult(version) {
+  const result = version.result;
+  const list = (title, values) => `${title}:\n${values.map((item) => `• ${item}`).join("\n") || "Belum ada"}`;
+  const tokens = version.usage;
+  return `Analisis berdasarkan masukan, tanpa verifikasi web.\n\nRingkasan:\n${result.summary}\n\n${list("Wawasan utama", result.keyInsights)}\n\n${list("Target audiens", result.targetAudience)}\n\n${list("Masalah audiens", result.painPoints)}\n\n${list("Sudut konten", result.contentAngles)}\n\n${list("Ide turunan", result.derivedIdeas)}\n\n${list("Format", result.formats)}\n\nToken: input ${tokens.promptTokens ?? "tidak tersedia"}, output ${tokens.completionTokens ?? "tidak tersedia"}, total ${tokens.totalTokens ?? "tidak tersedia"}`;
+}
+
+function versionCard(idea, version) {
+  const details = document.createElement("details"); details.className = "response-card";
+  const summary = document.createElement("summary"); summary.className = "cursor-pointer font-semibold";
+  const reviews = { pending: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak", revision_requested: "Revisi diminta" };
+  summary.textContent = `${idea.title} · Versi ${version.number} · ${reviews[version.review]}`;
+  const meta = document.createElement("p"); meta.className = "mt-2 text-sm text-muted"; meta.textContent = `${version.model} · ${new Date(version.createdAt).toLocaleString("id-ID", { timeZone: researchState.timeZone })} ${researchState.timeZone}`;
+  const body = document.createElement("pre"); body.className = "mt-3 whitespace-pre-wrap break-words text-sm"; body.textContent = formatResult(version);
+  const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+  actions.append(researchButton("Salin hasil", async () => { try { await navigator.clipboard.writeText(formatResult(version)); notice("Hasil disalin."); } catch { notice("Gagal menyalin hasil."); } }));
+  if (version.review === "pending") {
+    for (const [label, decision] of [["Setujui", "approved"], ["Tolak", "rejected"]]) actions.append(researchButton(label, () => researchAction({ action: "review", id: idea.id, number: version.number, decision })));
+    actions.append(researchButton("Minta revisi", () => { const revisionRequest = prompt("Instruksi revisi untuk versi berikutnya"); if (revisionRequest?.trim()) researchAction({ action: "review", id: idea.id, number: version.number, decision: "revision_requested", revisionRequest }); }));
+  }
+  if (version.review === "revision_requested" && idea.versions.at(-1)?.number === version.number) actions.append(researchButton("Jalankan revisi", () => researchAction({ action: "run_now", id: idea.id })));
+  if (version.revisionRequest) { const note = document.createElement("p"); note.className = "mt-2 text-sm"; note.textContent = `Permintaan revisi: ${version.revisionRequest}`; details.append(summary, meta, body, note, actions); }
+  else details.append(summary, meta, body, actions);
+  return details;
+}
+
+async function refreshResearch() {
+  researchState = await api("/api/content-research");
+  if (view === "idea-bank") await loadResearchModels();
+  byId("research-enabled").checked = researchState.enabled;
+  byId("research-timezone").value = researchState.timeZone;
+  const ideas = byId("idea-list"), queue = byId("research-queue-list"), results = byId("research-results-list"), approved = byId("approved-research-list");
+  for (const target of [ideas, queue, results, approved]) target.replaceChildren();
+  for (const idea of researchState.ideas) {
+    const row = researchCard(idea);
+    const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+    actions.append(researchButton("Ubah", () => {
+      byId("research-id").value = idea.id;
+      for (const [field, key] of [["title", "title"], ["description", "description"], ["category", "category"], ["priority", "priority"], ["audience", "targetAudience"], ["prompt", "customPrompt"], ["model", "model"], ["reference", "referenceText"], ["tokens", "maxOutputTokens"]]) byId(`research-${field}`).value = idea[key];
+      page("idea-bank"); byId("research-form").scrollIntoView({ behavior: "smooth" });
+    }));
+    if (idea.status !== "running") {
+      actions.append(researchButton("Riset sekarang", () => researchAction({ action: "run_now", id: idea.id })));
+      actions.append(researchButton("Jadwalkan", () => scheduleResearch(idea)));
+      actions.append(researchButton("Backlog", () => researchAction({ action: "backlog", id: idea.id })));
+      if (idea.status === "queued") actions.append(researchButton("Batalkan jadwal", () => researchAction({ action: "cancel", id: idea.id })));
+      actions.append(researchButton("Hapus", () => { if (confirm(`Hapus ${idea.title} dan seluruh riwayatnya?`)) researchAction({ action: "delete", id: idea.id }); }));
+    }
+    row.append(actions); ideas.append(row);
+    if (["queued", "backlog", "running"].includes(idea.status)) {
+      const queued = researchCard(idea); const controls = document.createElement("div"); controls.className = "mt-3 flex flex-wrap gap-2";
+      if (idea.status !== "running") { controls.append(researchButton("Riset sekarang", () => researchAction({ action: "run_now", id: idea.id })), researchButton("Jadwal ulang", () => scheduleResearch(idea))); if (idea.status === "queued") controls.append(researchButton("Batalkan", () => researchAction({ action: "cancel", id: idea.id }))); }
+      queued.append(controls); queue.append(queued);
+    }
+    for (const version of [...idea.versions].reverse()) {
+      results.append(versionCard(idea, version));
+      if (version.review === "approved") approved.append(versionCard(idea, version));
+    }
+  }
+  if (!ideas.childElementCount) ideas.textContent = "Belum ada ide.";
+  if (!queue.childElementCount) queue.textContent = "Antrean dan backlog kosong.";
+  if (!results.childElementCount) results.textContent = "Belum ada hasil riset.";
+  if (!approved.childElementCount) approved.textContent = "Belum ada hasil yang disetujui.";
 }
 
 function renderTelegramSettings(data) {
@@ -274,6 +408,18 @@ byId("ticket-mode").addEventListener("change", () => {
   byId("ticket-time-field").classList.toggle("hidden", !scheduled);
   byId("ticket-time").required = scheduled;
 });
+byId("research-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = byId("research-id").value;
+  const idea = { title: byId("research-title").value, description: byId("research-description").value, category: byId("research-category").value,
+    priority: byId("research-priority").value, targetAudience: byId("research-audience").value, customPrompt: byId("research-prompt").value,
+    model: byId("research-model").value, referenceText: byId("research-reference").value, maxOutputTokens: Number(byId("research-tokens").value) };
+  if (await researchAction({ action: id ? "edit" : "create", id, idea })) {
+    byId("research-form").reset(); byId("research-id").value = "";
+  }
+});
+byId("research-reset").addEventListener("click", () => { byId("research-form").reset(); byId("research-id").value = ""; });
+byId("research-settings-form").addEventListener("submit", (event) => { event.preventDefault(); researchAction({ action: "settings", enabled: byId("research-enabled").checked, timeZone: byId("research-timezone").value }); });
 for (const button of document.querySelectorAll("[data-command]")) button.addEventListener("click", () => run(() => api("/api/command", { name: button.dataset.command })));
 for (const button of document.querySelectorAll("[data-callback]")) button.addEventListener("click", () => run(() => api("/api/callback", { data: button.dataset.callback })));
 byId("models-button").addEventListener("click", () => run(() => api("/api/command", { name: "models" })));
