@@ -121,6 +121,9 @@ input[type="checkbox"] { accent-color: #3448fb; }
 #project-list > div, #ticket-list > div, #schedule-list > div { border-color: #28282e; color: #e3e3e6; }
 #logs-content { border: 1px solid #28282e; border-radius: 10px; background: #101012; color: #bcbcc2; }
 #result-content { color: #cacad0; }
+.image-textarea { min-height: 88px; }
+.image-preview { display: block; width: min(100%, 560px); max-height: 560px; object-fit: contain; border: 1px solid #34343b; border-radius: 12px; background: #080809; }
+.image-card { min-width: 0; overflow-wrap: anywhere; }
 .content-render .content-paragraph { line-height: 1.5; }
 .content-render .content-list { margin-top: .5rem; padding-left: 1.25rem; list-style: disc; }
 @media (max-width: 1050px) { .dashboard-grid { grid-template-columns: 1fr; } .dashboard-side { grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: auto; } .model-strip { align-self: start; } .side-panel { min-height: 160px; } }

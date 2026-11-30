@@ -3,12 +3,17 @@ let view = "dashboard";
 let current = null;
 let telegramDefinitions = null;
 const byId = (id) => document.getElementById(id);
-const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", "content-create": "Buat Konten", "content-queue": "Antrean Konten", "content-results": "Hasil Konten", "approved-content": "Konten Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
+const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", "content-create": "Buat Konten", "content-queue": "Antrean Konten", "content-results": "Hasil Konten", "approved-content": "Konten Disetujui", "image-create": "Buat Gambar", "image-queue": "Antrean Gambar", "image-results": "Hasil Gambar", "approved-images": "Gambar Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
 const researchPages = new Set(["idea-bank", "research-queue", "research-results", "approved-research"]);
 const contentPages = new Set(["content-create", "content-queue", "content-results", "approved-content"]);
+const imagePages = new Set(["image-create", "image-queue", "image-results", "approved-images"]);
+const imageOutputLabels = { "Instagram Feed": "Feed Instagram", "Carousel Cover": "Sampul Carousel", "Carousel Slide": "Slide Carousel", Poster: "Poster", Thumbnail: "Gambar Mini", "Image Prompt Only": "Prompt Gambar Saja" };
+const imageStyleLabels = { Profesional: "Profesional", Minimalis: "Minimalis", Modern: "Modern", "Flat Illustration": "Ilustrasi Datar", Realistic: "Realistis", "Clean Business": "Bisnis Rapi" };
 let researchState = null;
 let contentState = null;
 let contentRefreshing = false;
+let imageState = null;
+let imageRefreshing = false;
 
 // Modal Functions
 function openTicketModal(ticketData = null) {
@@ -150,6 +155,11 @@ function setResearchMenu(open) {
 function setContentMenu(open) {
   byId("content-toggle").setAttribute("aria-expanded", String(open));
   byId("content-links").hidden = !open;
+}
+
+function setImageMenu(open) {
+  byId("image-toggle").setAttribute("aria-expanded", String(open));
+  byId("image-links").hidden = !open;
 }
 
 function showLoading() {
@@ -345,6 +355,7 @@ async function refresh() {
 function page(name) {
   if (researchPages.has(name)) setResearchMenu(true);
   if (contentPages.has(name)) setContentMenu(true);
+  if (imagePages.has(name)) setImageMenu(true);
   const change = () => {
     for (const section of document.querySelectorAll(".page")) section.classList.toggle("hidden", section.id !== `page-${name}`);
     for (const button of document.querySelectorAll(".nav")) {
@@ -355,6 +366,7 @@ function page(name) {
     }
     byId("research-toggle").classList.toggle("is-active", researchPages.has(name));
     byId("content-toggle").classList.toggle("is-active", contentPages.has(name));
+    byId("image-toggle").classList.toggle("is-active", imagePages.has(name));
     text("page-title", titles[name]);
     byId("response").classList.add("hidden");
   };
@@ -365,6 +377,8 @@ function page(name) {
   if (researchPages.has(name) && csrf) refreshResearch().catch((error) => notice(error.message));
   if (contentPages.has(name) && csrf) refreshContent().catch((error) => notice(error.message));
   if (name === "content-create" && csrf) loadContentModels().catch((error) => notice(error.message));
+  if (imagePages.has(name) && csrf) refreshImages().catch((error) => notice(error.message));
+  if (name === "image-create" && csrf) loadImageModels().catch((error) => notice(error.message));
 }
 
 function researchButton(label, callback) {
@@ -540,7 +554,7 @@ function renderGeneratedContent(result, parent) {
   }
 }
 
-function contentVersionCard(job, version) {
+function contentVersionCard(job, version, canCreateImage = false) {
   const card = document.createElement("details"); card.className = "response-card";
   const summary = document.createElement("summary"); summary.className = "cursor-pointer font-semibold";
   const reviews = { pending: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak", revision_requested: "Revisi diminta" };
@@ -556,6 +570,7 @@ function contentVersionCard(job, version) {
     actions.append(contentButton("Minta Revisi", () => { const revisionRequest = prompt("Instruksi revisi"); if (revisionRequest?.trim()) contentAction({ action: "review", id: job.id, number: version.number, decision: "revision_requested", revisionRequest }); }));
   }
   if (version.review === "revision_requested" && job.versions.at(-1)?.number === version.number) actions.append(contentButton("Jalankan Revisi", () => contentAction({ action: "revise", id: job.id })));
+  if (canCreateImage && version.review === "approved") actions.append(contentButton("Buat Gambar", () => openImageFromContent(job, version)));
   card.append(summary, meta, content, usage, actions); return card;
 }
 
@@ -587,7 +602,7 @@ async function refreshContent() {
       row.append(actions); queue.append(row);
     }
     if (job.status === "failed") { const failure = document.createElement("article"); failure.className = "response-card"; const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = `${job.title} · Gagal`; const error = document.createElement("p"); error.className = "mt-2 text-sm text-amber-400 whitespace-pre-wrap"; error.textContent = job.error || "Produksi konten gagal."; failure.append(heading, error); results.append(failure); }
-    for (const version of [...job.versions].reverse()) { results.append(contentVersionCard(job, version)); if (version.review === "approved") bank.append(contentVersionCard(job, version)); }
+    for (const version of [...job.versions].reverse()) { results.append(contentVersionCard(job, version)); if (version.review === "approved") bank.append(contentVersionCard(job, version, true)); }
   }
   if (!queue.childElementCount) queue.textContent = "Antrean dan backlog kosong.";
   if (!results.childElementCount) results.textContent = "Belum ada hasil konten.";
@@ -616,6 +631,110 @@ function contentIso(local) {
   }
   const iso = new Date(guess).toISOString();
   if (contentLocal(iso) !== value || guess <= Date.now()) throw new Error("Pilih waktu lokal yang valid di masa depan.");
+  return iso;
+}
+
+function openImageFromContent(job, version) {
+  const source = byId("image-source"), value = `${job.id}:${version.number}`;
+  if (![...source.options].some((option) => option.value === value)) { const option = document.createElement("option"); option.value = value; option.textContent = `${job.title} · Versi ${version.number}`; source.append(option); }
+  page("image-create"); source.value = value;
+  byId("image-title").value = job.title;
+}
+
+async function loadImageModels() {
+  const select = byId("image-model"), chosen = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Pilih Model gambar"; select.append(placeholder);
+  try {
+    const data = await api("/api/image-generator/models");
+    for (const id of data.ids) { const option = document.createElement("option"); option.value = id; option.textContent = id; select.append(option); }
+    if (chosen && data.ids.includes(chosen)) select.value = chosen;
+    byId("image-model-note").textContent = data.ids.length ? "Model gambar tersedia dari 9Router." : "Model gambar belum tersedia. Prompt Gambar Saja tetap dapat digunakan.";
+  } catch (error) { byId("image-model-note").textContent = `Model gambar belum dapat dimuat: ${error.message}`; }
+  byId("image-model").required = byId("image-output").value !== "Image Prompt Only";
+}
+
+async function imageAction(input) {
+  const result = await run(() => api("/api/image-generator", input));
+  await refreshImages();
+  return Boolean(result);
+}
+
+function imageButton(label, callback) { return researchButton(label, callback); }
+
+function imageVersionCard(job, version) {
+  const card = document.createElement("details"); card.className = "response-card image-card";
+  const summary = document.createElement("summary"); summary.className = "cursor-pointer font-semibold";
+  const reviews = { pending: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak", revision_requested: "Revisi diminta" };
+  summary.textContent = `${job.title} · Versi ${version.number} · ${reviews[version.review]}`;
+  const meta = document.createElement("p"); meta.className = "mt-2 text-sm text-muted"; meta.textContent = `${imageOutputLabels[job.outputType]} · ${job.ratio} · ${imageStyleLabels[job.style]} · ${version.model || "Tanpa Model"} · Sumber ${job.source.contentTitle} versi ${job.source.version}`;
+  const prompt = document.createElement("p"); prompt.className = "mt-3 whitespace-pre-wrap break-words text-sm"; prompt.textContent = version.finalPrompt;
+  const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+  actions.append(imageButton("Salin Prompt", async () => { try { await navigator.clipboard.writeText(version.finalPrompt); notice("Prompt gambar disalin."); } catch { notice("Gagal menyalin prompt."); } }));
+  if (version.filePath && version.mimeType) {
+    const image = document.createElement("img"); image.className = "image-preview mt-3"; image.src = `/api/image-generator/file/${encodeURIComponent(job.id)}/${version.number}`; image.alt = `${job.title}, versi ${version.number}`; image.loading = "lazy"; image.referrerPolicy = "no-referrer"; card.append(summary, meta, image, prompt);
+    const download = document.createElement("a"); download.className = "action-button"; download.href = `/api/image-generator/file/${encodeURIComponent(job.id)}/${version.number}?download=1`; download.download = `magetask-${job.id}-${version.number}.${version.mimeType === "image/jpeg" ? "jpg" : version.mimeType === "image/webp" ? "webp" : "png"}`; download.textContent = "Unduh Gambar"; actions.append(download);
+  } else card.append(summary, meta, prompt);
+  if (version.review === "pending") {
+    for (const [label, decision] of [["Setujui", "approved"], ["Tolak", "rejected"]]) actions.append(imageButton(label, () => imageAction({ action: "review", id: job.id, number: version.number, decision })));
+    actions.append(imageButton("Minta Revisi", () => { const revisionRequest = prompt("Instruksi revisi gambar"); if (revisionRequest?.trim()) imageAction({ action: "review", id: job.id, number: version.number, decision: "revision_requested", revisionRequest }); }));
+  }
+  if (version.review === "revision_requested") actions.append(imageButton("Jalankan Revisi", () => imageAction({ action: "regenerate", id: job.id, number: version.number })));
+  else if (job.versions.at(-1)?.number === version.number) actions.append(imageButton("Buat Ulang", () => imageAction({ action: "regenerate", id: job.id })));
+  card.append(actions);
+  return card;
+}
+
+async function refreshImages() {
+  if (imageRefreshing) return;
+  imageRefreshing = true;
+  try {
+    const [state, content] = await Promise.all([api("/api/image-generator", undefined, true), api("/api/content-generator", undefined, true)]);
+    imageState = state; contentState = content;
+    const source = byId("image-source"), selected = source.value;
+    source.replaceChildren(); const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Pilih versi konten disetujui"; source.append(placeholder);
+    for (const job of content.jobs) for (const version of job.versions) if (version.review === "approved") { const option = document.createElement("option"); option.value = `${job.id}:${version.number}`; option.textContent = `${job.title} · Versi ${version.number}`; source.append(option); }
+    if (selected) source.value = selected;
+    byId("image-enabled").checked = state.enabled; byId("image-timezone").value = state.timeZone;
+    const queue = byId("image-queue-list"), results = byId("image-results-list"), approved = byId("approved-images-list");
+    for (const target of [queue, results, approved]) target.replaceChildren();
+    const statuses = { draft: "Draf", backlog: "Backlog", queued: "Terjadwal", running: "Berjalan", review: "Perlu tinjauan", failed: "Gagal" };
+    for (const job of state.jobs) {
+      if (["draft", "backlog", "queued", "running", "failed"].includes(job.status)) {
+        const row = document.createElement("article"); row.className = "response-card";
+        const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = job.title;
+        const detail = document.createElement("p"); detail.className = "mt-2 text-sm text-muted"; detail.textContent = `${statuses[job.status]} · ${imageOutputLabels[job.outputType]} · ${job.ratio} · ${imageStyleLabels[job.style]} · Sumber ${job.source.contentTitle} versi ${job.source.version}${job.scheduledAt ? ` · ${new Date(job.scheduledAt).toLocaleString("id-ID", { timeZone: state.timeZone })}` : ""}`;
+        row.append(heading, detail);
+        if (job.error) { const failure = document.createElement("p"); failure.className = "mt-2 text-sm text-amber-400"; failure.textContent = job.error; row.append(failure); }
+        const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+        if (job.status !== "running") { actions.append(imageButton("Jalankan", () => imageAction({ action: "run_now", id: job.id })), imageButton("Jadwalkan ulang", () => scheduleImage(job))); if (job.status === "queued") actions.append(imageButton("Batalkan jadwal", () => imageAction({ action: "cancel", id: job.id }))); actions.append(imageButton("Backlog", () => imageAction({ action: "backlog", id: job.id }))); }
+        row.append(actions); queue.append(row);
+      }
+      if (job.status === "failed") { const failure = document.createElement("article"); failure.className = "response-card"; const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = `${job.title} · Gagal`; const detail = document.createElement("p"); detail.className = "mt-2 text-sm text-amber-400"; detail.textContent = job.error || "Produksi gambar gagal."; failure.append(heading, detail); results.append(failure); }
+      for (const version of [...job.versions].reverse()) { results.append(imageVersionCard(job, version)); if (version.review === "approved") approved.append(imageVersionCard(job, version)); }
+    }
+    if (!queue.childElementCount) queue.textContent = "Antrean dan backlog kosong.";
+    if (!results.childElementCount) results.textContent = "Belum ada hasil gambar.";
+    if (!approved.childElementCount) approved.textContent = "Belum ada gambar yang disetujui.";
+  } finally { imageRefreshing = false; }
+}
+
+function scheduleImage(job) {
+  const value = prompt(`Waktu jadwal (${imageState.timeZone}, YYYY-MM-DD HH:mm)`, job.scheduledAt ? imageLocal(job.scheduledAt).replace("T", " ") : "");
+  if (!value) return;
+  try { imageAction({ action: "schedule", id: job.id, scheduledAt: imageIso(value) }); } catch (error) { notice(error.message); }
+}
+
+function imageLocal(iso) { return new Intl.DateTimeFormat("sv-SE", { timeZone: imageState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T"); }
+
+function imageIso(local) {
+  const value = local.replace("T", " ").slice(0, 16);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) throw new Error("Format waktu harus YYYY-MM-DD HH:mm.");
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone: imageState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  let guess = Date.parse(`${value}:00Z`);
+  for (let i = 0; i < 3; i++) { const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((part) => [part.type, part.value])); guess += Date.parse(`${value}:00Z`) - Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`); }
+  const iso = new Date(guess).toISOString();
+  if (imageLocal(iso) !== value || guess <= Date.now()) throw new Error("Pilih waktu lokal yang valid di masa depan.");
   return iso;
 }
 
@@ -660,6 +779,7 @@ async function start() {
     await refresh();
     setInterval(refresh, 60000);
     setInterval(() => { if (contentPages.has(view)) refreshContent().catch((error) => notice(error.message)); }, 15000);
+    setInterval(() => { if (imagePages.has(view)) refreshImages().catch((error) => notice(error.message)); }, 15000);
   } catch {
     byId("login").classList.remove("hidden");
     byId("app").classList.add("hidden");
@@ -681,6 +801,7 @@ byId("logout").addEventListener("click", async () => { await run(() => api("/api
 for (const button of document.querySelectorAll(".nav[data-page]")) button.addEventListener("click", () => page(button.dataset.page));
 byId("research-toggle").addEventListener("click", () => setResearchMenu(byId("research-toggle").getAttribute("aria-expanded") !== "true"));
 byId("content-toggle").addEventListener("click", () => setContentMenu(byId("content-toggle").getAttribute("aria-expanded") !== "true"));
+byId("image-toggle").addEventListener("click", () => setImageMenu(byId("image-toggle").getAttribute("aria-expanded") !== "true"));
 byId("preset-notification").addEventListener("click", () => applyTelegramPreset("notification_only"));
 byId("preset-full").addEventListener("click", () => applyTelegramPreset("full_control"));
 byId("telegram-settings-form").addEventListener("submit", async (event) => {
@@ -727,6 +848,20 @@ byId("content-form").addEventListener("submit", async (event) => {
   if (result) { byId("content-form").reset(); byId("content-tone").value = "Profesional dan natural"; byId("content-tokens").value = 2048; page(mode === "run_now" ? "content-results" : "content-queue"); }
 });
 byId("content-settings-form").addEventListener("submit", (event) => { event.preventDefault(); contentAction({ action: "settings", enabled: byId("content-enabled").checked, timeZone: byId("content-timezone").value }); });
+byId("image-mode").addEventListener("change", () => { const scheduled = byId("image-mode").value === "scheduled"; byId("image-schedule-wrap").classList.toggle("hidden", !scheduled); byId("image-scheduled-at").required = scheduled; });
+byId("image-output").addEventListener("change", () => { byId("image-model").required = byId("image-output").value !== "Image Prompt Only"; });
+byId("image-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const [contentJobId, contentVersion] = byId("image-source").value.split(":");
+  const mode = byId("image-mode").value;
+  let scheduledAt;
+  try { if (mode === "scheduled") scheduledAt = imageIso(byId("image-scheduled-at").value); }
+  catch (error) { notice(error.message); return; }
+  const image = { title: byId("image-title").value, outputType: byId("image-output").value, ratio: byId("image-ratio").value, style: byId("image-style").value, brandNotes: byId("image-brand").value, instructions: byId("image-instructions").value, model: byId("image-model").value };
+  const result = await run(() => api("/api/image-generator", { action: "create", contentJobId, contentVersion: Number(contentVersion), image, mode, scheduledAt }));
+  if (result) { byId("image-form").reset(); page(mode === "run_now" ? "image-results" : "image-queue"); }
+});
+byId("image-settings-form").addEventListener("submit", (event) => { event.preventDefault(); imageAction({ action: "settings", enabled: byId("image-enabled").checked, timeZone: byId("image-timezone").value }); });
 for (const button of document.querySelectorAll("[data-command]")) button.addEventListener("click", () => run(() => api("/api/command", { name: button.dataset.command })));
 for (const button of document.querySelectorAll("[data-callback]")) button.addEventListener("click", () => run(() => api("/api/callback", { data: button.dataset.callback })));
 byId("models-button").addEventListener("click", () => run(() => api("/api/command", { name: "models" })));

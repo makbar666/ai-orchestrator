@@ -36,6 +36,7 @@ export const telegramSettingDefinitions = {
     ["deployment", "Hasil deployment"],
     ["content_research", "Hasil riset konten"],
     ["content_generation", "Hasil produksi konten"],
+    ["image_generation", "Hasil produksi gambar"],
   ],
 } as const;
 
@@ -66,6 +67,7 @@ export function validateTelegramSettings(value: unknown): TelegramSettings {
     const expected = telegramSettingDefinitions[group].map(([key]) => key).sort();
     if (group === "notifications" && !("content_research" in record)) (record as Record<string, unknown>).content_research = true;
     if (group === "notifications" && !("content_generation" in record)) (record as Record<string, unknown>).content_generation = true;
+    if (group === "notifications" && !("image_generation" in record)) (record as Record<string, unknown>).image_generation = true;
     if (Object.keys(record).sort().join() !== expected.join() || Object.values(record).some((item) => typeof item !== "boolean")) {
       throw new Error("Pilihan pengaturan Telegram tidak valid.");
     }

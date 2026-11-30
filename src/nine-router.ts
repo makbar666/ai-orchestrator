@@ -3,14 +3,14 @@ import type { AIConfig } from "./config";
 export class NineRouterClient {
   constructor(private config: AIConfig) {}
 
-  private async request(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  private async request(path: string, body?: unknown, signal?: AbortSignal, timeoutMs = 30_000): Promise<Response> {
     try {
       return await fetch(`${this.config.baseUrl}/${path}`, {
         method: body ? "POST" : "GET",
         headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
         body: body ? JSON.stringify(body) : undefined,
         redirect: "error",
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
     } catch { throw new Error("9Router request failed, was stopped, or timed out. Check gateway URL and connectivity."); }
   }
@@ -34,6 +34,31 @@ export class NineRouterClient {
     if (!Array.isArray(body?.data)) throw new Error("9Router models response is not OpenAI-compatible (expected data array).");
     const ids: string[] = [...new Set<string>(body.data.map((item: any) => item?.id).filter((id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length < 256 && !/[\u0000-\u001f]/.test(id)))];
     return { ids: ids.sort(), discovered: true };
+  }
+
+  async imageModels(signal?: AbortSignal): Promise<{ ids: string[]; discovered: boolean }> {
+    const response = await this.request("models/image", undefined, signal);
+    if ([404, 405, 501].includes(response.status)) return { ids: [], discovered: false };
+    this.check(response);
+    let body: any;
+    try { body = await response.json(); } catch { throw new Error("Daftar Model gambar 9Router bukan JSON yang valid."); }
+    if (!Array.isArray(body?.data)) throw new Error("Respons Model gambar 9Router tidak valid.");
+    const ids: string[] = [...new Set<string>(body.data.map((item: any) => item?.id).filter((id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length < 256 && !/[\u0000-\u001f]/.test(id)))];
+    return { ids: ids.sort(), discovered: true };
+  }
+
+  async generateImage(model: string, prompt: string, size: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: "image/png" | "image/jpeg" | "image/webp" }> {
+    const response = await this.request("images/generations?response_format=binary", { model, prompt, size, n: 1 }, signal, 180_000);
+    this.check(response);
+    const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp") throw new Error("9Router harus mengembalikan file gambar PNG, JPEG, atau WebP.");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error("Ukuran gambar 9Router kosong atau melebihi batas 20 MB.");
+    const signature = mime === "image/png" ? bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      : mime === "image/jpeg" ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+    if (!signature) throw new Error("Data gambar 9Router tidak sesuai dengan tipe file.");
+    return { bytes, mimeType: mime };
   }
 
   async verifyModel(model: string, signal: AbortSignal): Promise<void> {
