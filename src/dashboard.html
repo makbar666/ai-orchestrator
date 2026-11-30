@@ -65,52 +65,73 @@
               <div class="metric-card"><p class="label">Tiket terbuka</p><p id="task-count" class="metric">–</p><span>Dalam antrean</span></div>
               <div class="metric-card"><p class="label">Scheduler</p><p id="scheduler-status" class="metric">–</p><span>Status saat ini</span></div>
             </div>
-            <div class="hero-footer"><span>Kontrol eksekusi tersedia di halaman Kontrol AI.</span><button class="nav hero-link" data-page="ai" type="button" aria-label="Buka Kontrol AI">↗</button></div>
+            <div class="hero-footer"><span>Kontrol eksekusi tersedia di menu Kontrol AI</span></div>
           </div>
           <div class="dashboard-side">
-            <div class="model-strip"><span>MODEL AKTIF</span><p id="active-model" class="break-all">–</p></div>
-            <div class="card side-panel"><p class="eyebrow">ALUR KERJA</p><h3>Kendali di tangan Anda.</h3><p>Perubahan pada Git dan tugas AI tetap memerlukan konfirmasi administrator.</p><button class="nav side-link" data-page="git" type="button">Buka Pengelola Git <span aria-hidden="true">↗</span></button></div>
+            <div class="model-strip card"><p class="eyebrow">MODEL AKTIF</p><p id="active-model" class="model-name">–</p></div>
+            <div class="side-panel card">
+              <div class="section-heading"><span>AKTIVITAS</span><span>TERBARU</span></div>
+              <pre id="recent-activity" class="activity-log">Belum ada aktivitas.</pre>
+            </div>
+            <div class="side-panel card"><p class="eyebrow mb-3">PINTASAN</p><div class="shortcut-list"><button data-page="ai" class="nav"><span>Kontrol AI</span><span aria-hidden="true">→</span></button><button data-page="git" class="nav"><span>Pengelola Git</span><span aria-hidden="true">→</span></button><button data-page="logs" class="nav"><span>Log eksekusi</span><span aria-hidden="true">→</span></button></div></div>
           </div>
-          <div class="card activity-card"><div class="section-heading"><div><h3>Aktivitas terbaru</h3><p>Hasil dan perkembangan terakhir</p></div><span>TERKINI</span></div><p id="recent-activity" class="mt-3 whitespace-pre-wrap text-sm text-muted">Belum ada aktivitas.</p></div>
-          <div class="card shortcuts-panel"><div class="section-heading"><div><h3>Akses cepat</h3><p>Buka area kerja</p></div></div><div class="shortcut-list"><button class="nav" data-page="tickets" type="button">Tiket <span>↗</span></button><button class="nav" data-page="ai" type="button">Kontrol AI <span>↗</span></button><button class="nav" data-page="logs" type="button">Log eksekusi <span>↗</span></button></div></div>
         </section>
-        <section id="page-projects" class="page hidden"><div class="card"><h3 class="font-semibold">Repository yang diizinkan</h3><div id="project-list" class="mt-4 divide-y divide-slate-100"></div></div></section>
-        <section id="page-idea-bank" class="page hidden space-y-5">
-          <div class="card"><h3 class="font-semibold">Bank Ide</h3><p class="mt-1 text-sm text-muted">Simpan bahan riset, lalu jalankan sekarang, masukkan ke backlog, atau jadwalkan.</p>
-            <form id="research-form" class="mt-4 grid gap-3"><input id="research-id" type="hidden">
-              <label class="field">Judul<input id="research-title" class="input" maxlength="256" required></label>
-              <label class="field">Deskripsi<textarea id="research-description" class="input min-h-28" maxlength="5000" required></textarea></label>
-              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Kategori<input id="research-category" class="input" maxlength="100" required></label><label class="field">Prioritas<select id="research-priority" class="input"><option value="medium">Sedang</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="low">Rendah</option></select></label></div>
-              <label class="field">Target audiens<input id="research-audience" class="input" maxlength="1000" required></label>
-              <label class="field">Prompt riset khusus<textarea id="research-prompt" class="input" maxlength="3000"></textarea></label>
-              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Model 9Router<select id="research-model" class="input" required><option value="">Memuat model...</option></select></label><label class="field">Batas token keluaran<input id="research-tokens" class="input" type="number" min="128" max="8192" value="2048" required></label></div>
-              <p id="research-model-note" class="text-sm text-muted" role="status"></p>
-              <label class="field">Teks referensi<textarea id="research-reference" class="input min-h-28" maxlength="12000"></textarea></label>
-              <div class="flex flex-wrap gap-2"><button class="primary" type="submit">Simpan ide</button><button id="research-reset" class="secondary" type="button">Ide baru</button></div>
-            </form>
-          </div><div class="card"><h3 class="font-semibold">Semua ide</h3><div id="idea-list" class="mt-4 grid gap-3" aria-live="polite"></div></div>
+        <section id="page-projects" class="page hidden space-y-5">
+          <div class="card">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-semibold">Daftar Proyek</h3>
+            </div>
+            <div class="table-container">
+              <table id="project-table" class="data-table">
+                <thead>
+                  <tr>
+                    <th>Repository</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="project-list"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
-        <section id="page-research-queue" class="page hidden space-y-5">
-          <div class="card"><h3 class="font-semibold">Pengaturan riset</h3><p class="mt-1 text-sm text-muted">Scheduler riset terpisah dari coding dan mati sampai administrator mengaktifkannya. Waktu ditampilkan dalam zona IANA pilihan Anda.</p>
-            <form id="research-settings-form" class="mt-4 grid gap-3"><label class="settings-option w-fit"><input id="research-enabled" type="checkbox"> Aktifkan eksekusi terjadwal</label><label class="field">Zona waktu IANA<input id="research-timezone" class="input" value="Asia/Makassar" required></label><button class="primary w-fit" type="submit">Simpan pengaturan riset</button></form></div>
-          <div class="card"><h3 class="font-semibold">Antrean dan backlog</h3><div id="research-queue-list" class="mt-4 grid gap-3" aria-live="polite"></div></div>
-        </section>
-        <section id="page-research-results" class="page hidden"><div class="card"><h3 class="font-semibold">Riwayat hasil riset</h3><p class="mt-1 text-sm text-muted">Setiap eksekusi menyimpan versi baru. Hasil berdasarkan masukan Anda, tanpa verifikasi web, dan perlu keputusan administrator.</p><div id="research-results-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
-        <section id="page-approved-research" class="page hidden"><div class="card"><h3 class="font-semibold">Riset Disetujui</h3><div id="approved-research-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
         <section id="page-tickets" class="page hidden space-y-5">
-          <div class="card"><h3 class="font-semibold">Buat atau edit tiket</h3><p class="mt-1 text-sm text-slate-500">Perubahan GitHub memerlukan konfirmasi terpisah.</p>
-            <form id="ticket-form" class="mt-5 grid gap-4">
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Repository<select id="ticket-repo" required class="input"></select></label><label class="field">Nomor issue untuk edit (kosong untuk baru)<input id="ticket-number" class="input" type="number" min="1"></label></div>
-              <label class="field">Judul<input id="ticket-title" class="input" maxlength="256" required></label>
-              <label class="field">Deskripsi<textarea id="ticket-body" class="input min-h-28" maxlength="20000"></textarea></label>
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Prioritas<select id="ticket-priority" class="input"><option value="none">Tanpa prioritas</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select></label><label class="flex items-end gap-2 pb-3 text-sm"><input id="ticket-ready" type="checkbox" class="size-4"> Label Ready</label></div>
-              <div class="grid gap-4 sm:grid-cols-2"><label class="field">Pelaksanaan<select id="ticket-mode" class="input"><option value="run_now">Jalankan sekarang</option><option value="scheduled">Terjadwal</option><option value="backlog">Backlog</option></select></label><label id="ticket-time-field" class="field hidden">Waktu (Asia/Makassar, WITA)<input id="ticket-time" class="input" type="datetime-local"></label></div>
-              <p class="text-xs text-slate-500">Tugas hanya dimulai saat scheduler aktif, label Ready ada, dependensi terpenuhi, dan repository diizinkan.</p>
-              <button class="primary w-fit" type="submit">Tinjau perubahan tiket</button>
-            </form>
+          <div class="card">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-semibold">Daftar Tiket</h3>
+              <button id="btn-create-ticket" class="primary">+ Buat Tiket</button>
+            </div>
+            <div class="table-container">
+              <table id="ticket-table" class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nomor</th>
+                    <th>Judul</th>
+                    <th>Repository</th>
+                    <th>Prioritas</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="ticket-list"></tbody>
+              </table>
+            </div>
           </div>
-          <div class="card"><h3 class="font-semibold">Tiket terbuka</h3><div id="ticket-list" class="mt-4 divide-y divide-slate-100"></div></div>
-          <div class="card"><h3 class="font-semibold">Antrean terjadwal</h3><div id="schedule-list" class="mt-4 divide-y divide-slate-100"></div></div>
+          <div class="card">
+            <h3 class="font-semibold mb-4">Antrean Terjadwal</h3>
+            <div class="table-container">
+              <table id="schedule-table" class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nomor</th>
+                    <th>Judul</th>
+                    <th>Repository</th>
+                    <th>Dijadwalkan</th>
+                  </tr>
+                </thead>
+                <tbody id="schedule-list"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
         <section id="page-ai" class="page hidden space-y-5">
           <div class="card"><h3 class="font-semibold">Model</h3><p class="mt-1 text-sm text-slate-500">Pilih Model 9Router yang tersedia.</p><div class="mt-4 flex flex-wrap gap-2"><button id="models-button" class="secondary">Lihat Model</button><form id="model-form" class="flex gap-2"><input id="model-id" class="input" placeholder="ID Model" required><button class="primary">Pilih Model</button></form></div></div>
@@ -135,6 +156,65 @@
       </div>
     </main>
   </div>
+  
+  <!-- Form Modal for Ticket -->
+  <div id="ticket-modal" class="form-modal hidden">
+    <div class="form-modal-backdrop"></div>
+    <div class="form-modal-content">
+      <div class="form-modal-header">
+        <h3 id="ticket-modal-title" class="font-semibold text-lg">Buat Tiket Baru</h3>
+        <button id="close-ticket-modal" class="modal-close" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="ticket-form" class="form-modal-body">
+        <input type="hidden" id="ticket-number">
+        <div class="field">
+          <label for="ticket-repo">Repository</label>
+          <select id="ticket-repo" class="input" required></select>
+        </div>
+        <div class="field">
+          <label for="ticket-title">Judul tiket</label>
+          <input id="ticket-title" class="input" placeholder="Tambahkan fitur login" maxlength="256" required>
+        </div>
+        <div class="field">
+          <label for="ticket-body">Deskripsi lengkap</label>
+          <textarea id="ticket-body" class="input min-h-32" placeholder="Implementasikan autentikasi JWT..." maxlength="20000" required></textarea>
+        </div>
+        <div class="field">
+          <label for="ticket-priority">Prioritas</label>
+          <select id="ticket-priority" class="input" required>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="medium" selected>Medium</option>
+            <option value="low">Low</option>
+            <option value="none">None</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="flex items-center gap-2">
+            <input type="checkbox" id="ticket-ready">
+            <span>Siap dikerjakan (tambahkan label Ready)</span>
+          </label>
+        </div>
+        <div class="field">
+          <label for="ticket-mode">Mode eksekusi</label>
+          <select id="ticket-mode" class="input" required>
+            <option value="run_now">Jalankan segera</option>
+            <option value="scheduled">Terjadwal (WITA)</option>
+            <option value="backlog">Backlog saja</option>
+          </select>
+        </div>
+        <div id="ticket-time-field" class="field hidden">
+          <label for="ticket-time">Waktu terjadwal (WITA)</label>
+          <input type="datetime-local" id="ticket-time" class="input">
+        </div>
+        <div class="form-modal-footer">
+          <button type="button" id="cancel-ticket-form" class="secondary">Batal</button>
+          <button type="submit" class="primary">Simpan Tiket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Loading Modal -->
   <div id="loading-modal" class="loading-modal hidden" role="status" aria-live="polite" aria-label="Memuat">
     <div class="loading-modal-backdrop"></div>
@@ -145,4 +225,3 @@
   </div>
 </body>
 </html>
-
