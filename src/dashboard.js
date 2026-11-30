@@ -3,9 +3,12 @@ let view = "dashboard";
 let current = null;
 let telegramDefinitions = null;
 const byId = (id) => document.getElementById(id);
-const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
+const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "idea-bank": "Bank Ide", "research-queue": "Antrean Riset", "research-results": "Hasil Riset", "approved-research": "Riset Disetujui", "content-create": "Buat Konten", "content-queue": "Antrean Konten", "content-results": "Hasil Konten", "approved-content": "Konten Disetujui", ai: "Kontrol AI", git: "Pengelola Git", logs: "Log", "telegram-settings": "Pengaturan Telegram" };
 const researchPages = new Set(["idea-bank", "research-queue", "research-results", "approved-research"]);
+const contentPages = new Set(["content-create", "content-queue", "content-results", "approved-content"]);
 let researchState = null;
+let contentState = null;
+let contentRefreshing = false;
 
 // Modal Functions
 function openTicketModal(ticketData = null) {
@@ -144,6 +147,11 @@ function setResearchMenu(open) {
   byId("research-links").hidden = !open;
 }
 
+function setContentMenu(open) {
+  byId("content-toggle").setAttribute("aria-expanded", String(open));
+  byId("content-links").hidden = !open;
+}
+
 function showLoading() {
   const modal = byId("loading-modal");
   if (modal) modal.classList.remove("hidden");
@@ -154,8 +162,8 @@ function hideLoading() {
   if (modal) modal.classList.add("hidden");
 }
 
-async function api(path, data) {
-  showLoading();
+async function api(path, data, silent = false) {
+  if (!silent) showLoading();
   try {
     const response = await fetch(path, {
       method: data === undefined ? "GET" : "POST",
@@ -167,7 +175,7 @@ async function api(path, data) {
     if (!response.ok) throw new Error(result.error || "Permintaan gagal.");
     return result;
   } finally {
-    hideLoading();
+    if (!silent) hideLoading();
   }
 }
 
@@ -336,6 +344,7 @@ async function refresh() {
 
 function page(name) {
   if (researchPages.has(name)) setResearchMenu(true);
+  if (contentPages.has(name)) setContentMenu(true);
   const change = () => {
     for (const section of document.querySelectorAll(".page")) section.classList.toggle("hidden", section.id !== `page-${name}`);
     for (const button of document.querySelectorAll(".nav")) {
@@ -345,6 +354,7 @@ function page(name) {
       else button.removeAttribute("aria-current");
     }
     byId("research-toggle").classList.toggle("is-active", researchPages.has(name));
+    byId("content-toggle").classList.toggle("is-active", contentPages.has(name));
     text("page-title", titles[name]);
     byId("response").classList.add("hidden");
   };
@@ -353,6 +363,8 @@ function page(name) {
   view = name;
   if (name === "telegram-settings" && csrf) loadTelegramSettings().catch((error) => notice(error.message));
   if (researchPages.has(name) && csrf) refreshResearch().catch((error) => notice(error.message));
+  if (contentPages.has(name) && csrf) refreshContent().catch((error) => notice(error.message));
+  if (name === "content-create" && csrf) loadContentModels().catch((error) => notice(error.message));
 }
 
 function researchButton(label, callback) {
@@ -429,7 +441,7 @@ function formatResult(version) {
   return `Analisis berdasarkan masukan, tanpa verifikasi web.\n\nRingkasan:\n${result.summary}\n\n${list("Wawasan utama", result.keyInsights)}\n\n${list("Target audiens", result.targetAudience)}\n\n${list("Masalah audiens", result.painPoints)}\n\n${list("Sudut konten", result.contentAngles)}\n\n${list("Ide turunan", result.derivedIdeas)}\n\n${list("Format", result.formats)}\n\nToken: input ${tokens.promptTokens ?? "tidak tersedia"}, output ${tokens.completionTokens ?? "tidak tersedia"}, total ${tokens.totalTokens ?? "tidak tersedia"}`;
 }
 
-function versionCard(idea, version) {
+function versionCard(idea, version, canCreate = false) {
   const details = document.createElement("details"); details.className = "response-card";
   const summary = document.createElement("summary"); summary.className = "cursor-pointer font-semibold";
   const reviews = { pending: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak", revision_requested: "Revisi diminta" };
@@ -443,6 +455,7 @@ function versionCard(idea, version) {
     actions.append(researchButton("Minta revisi", () => { const revisionRequest = prompt("Instruksi revisi untuk versi berikutnya"); if (revisionRequest?.trim()) researchAction({ action: "review", id: idea.id, number: version.number, decision: "revision_requested", revisionRequest }); }));
   }
   if (version.review === "revision_requested" && idea.versions.at(-1)?.number === version.number) actions.append(researchButton("Jalankan revisi", () => researchAction({ action: "run_now", id: idea.id })));
+  if (canCreate && version.review === "approved") actions.append(researchButton("Buat Konten", () => openContentFromResearch(idea, version)));
   if (version.revisionRequest) { const note = document.createElement("p"); note.className = "mt-2 text-sm"; note.textContent = `Permintaan revisi: ${version.revisionRequest}`; details.append(summary, meta, body, note, actions); }
   else details.append(summary, meta, body, actions);
   return details;
@@ -478,13 +491,132 @@ async function refreshResearch() {
     }
     for (const version of [...idea.versions].reverse()) {
       results.append(versionCard(idea, version));
-      if (version.review === "approved") approved.append(versionCard(idea, version));
+      if (version.review === "approved") approved.append(versionCard(idea, version, true));
     }
   }
   if (!ideas.childElementCount) ideas.textContent = "Belum ada ide.";
   if (!queue.childElementCount) queue.textContent = "Antrean dan backlog kosong.";
   if (!results.childElementCount) results.textContent = "Belum ada hasil riset.";
   if (!approved.childElementCount) approved.textContent = "Belum ada hasil yang disetujui.";
+}
+
+async function loadContentModels() {
+  const select = byId("content-model"), chosen = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Pilih model"; select.append(placeholder);
+  try {
+    const data = await api("/api/content-generator/models");
+    for (const id of data.ids) { const option = document.createElement("option"); option.value = id; option.textContent = id; select.append(option); }
+    if (chosen && data.ids.includes(chosen)) select.value = chosen;
+    byId("content-model-note").textContent = data.discovered ? "Model tersedia dari 9Router." : "Hanya model bawaan administrator yang tersedia.";
+  } catch (error) { byId("content-model-note").textContent = `Model belum dapat dimuat: ${error.message}`; }
+}
+
+function openContentFromResearch(idea, version) {
+  const source = byId("content-source"), value = `${idea.id}:${version.number}`;
+  if (![...source.options].some((option) => option.value === value)) { const option = document.createElement("option"); option.value = value; option.textContent = `${idea.title} · Versi ${version.number}`; source.append(option); }
+  page("content-create");
+  source.value = value;
+  byId("content-title").value = idea.title;
+  byId("content-audience").value = idea.targetAudience;
+  byId("content-instructions").value = "";
+}
+
+async function contentAction(input) {
+  const result = await run(() => api("/api/content-generator", input));
+  await refreshContent();
+  return Boolean(result);
+}
+
+function contentButton(label, callback) { return researchButton(label, callback); }
+
+function renderGeneratedContent(result, parent) {
+  parent.classList.add("content-render");
+  const title = document.createElement("h4"); title.className = "mt-3 text-lg font-semibold"; title.textContent = result.title; parent.append(title);
+  for (const section of result.sections) {
+    if (section.heading) { const heading = document.createElement("h5"); heading.className = "mt-4 font-semibold"; heading.textContent = section.heading; parent.append(heading); }
+    for (const paragraph of section.paragraphs) { const p = document.createElement("p"); p.className = "content-paragraph mt-2 whitespace-pre-wrap text-sm"; p.textContent = paragraph; parent.append(p); }
+    if (section.bullets.length) { const list = document.createElement("ul"); list.className = "content-list text-sm"; for (const item of section.bullets) { const li = document.createElement("li"); li.textContent = item; list.append(li); } parent.append(list); }
+  }
+}
+
+function contentVersionCard(job, version) {
+  const card = document.createElement("details"); card.className = "response-card";
+  const summary = document.createElement("summary"); summary.className = "cursor-pointer font-semibold";
+  const reviews = { pending: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak", revision_requested: "Revisi diminta" };
+  summary.textContent = `${job.title} · Versi ${version.number} · ${reviews[version.review]}`;
+  const meta = document.createElement("p"); meta.className = "mt-2 text-sm text-muted"; meta.textContent = `${job.format} · ${version.model} · Sumber ${job.source.researchTitle} versi ${job.source.version}`;
+  const content = document.createElement("div"); content.className = "mt-3 break-words"; renderGeneratedContent(version.result, content);
+  const usage = document.createElement("p"); usage.className = "mt-3 text-xs text-muted"; usage.textContent = `Token: input ${version.usage.promptTokens ?? "—"}, output ${version.usage.completionTokens ?? "—"}, total ${version.usage.totalTokens ?? "—"}`;
+  const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+  const copyText = [version.result.title, ...version.result.sections.flatMap((part) => [part.heading, ...part.paragraphs, ...part.bullets.map((item) => `• ${item}`)])].filter(Boolean).join("\n\n");
+  actions.append(contentButton("Salin Konten", async () => { try { await navigator.clipboard.writeText(copyText); notice("Konten disalin."); } catch { notice("Gagal menyalin konten."); } }));
+  if (version.review === "pending") {
+    for (const [label, decision] of [["Setujui", "approved"], ["Tolak", "rejected"]]) actions.append(contentButton(label, () => contentAction({ action: "review", id: job.id, number: version.number, decision })));
+    actions.append(contentButton("Minta Revisi", () => { const revisionRequest = prompt("Instruksi revisi"); if (revisionRequest?.trim()) contentAction({ action: "review", id: job.id, number: version.number, decision: "revision_requested", revisionRequest }); }));
+  }
+  if (version.review === "revision_requested" && job.versions.at(-1)?.number === version.number) actions.append(contentButton("Jalankan Revisi", () => contentAction({ action: "revise", id: job.id })));
+  card.append(summary, meta, content, usage, actions); return card;
+}
+
+async function refreshContent() {
+  if (contentRefreshing) return;
+  contentRefreshing = true;
+  try {
+  const [state, research] = await Promise.all([api("/api/content-generator", undefined, true), api("/api/content-research", undefined, true)]);
+  contentState = state; researchState = research;
+  const source = byId("content-source"), selected = source.value;
+  source.replaceChildren(); const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "Pilih versi riset disetujui"; source.append(placeholder);
+  const approved = [];
+  for (const idea of research.ideas) for (const version of idea.versions) if (version.review === "approved") approved.push({ idea, version });
+  for (const { idea, version } of approved) { const option = document.createElement("option"); option.value = `${idea.id}:${version.number}`; option.textContent = `${idea.title} · Versi ${version.number}`; source.append(option); }
+  if (selected) source.value = selected;
+  byId("content-enabled").checked = state.enabled; byId("content-timezone").value = state.timeZone;
+  const queue = byId("content-queue-list"), results = byId("content-results-list"), bank = byId("approved-content-list");
+  for (const target of [queue, results, bank]) target.replaceChildren();
+  const statuses = { draft: "Draf", backlog: "Backlog", queued: "Terjadwal", running: "Berjalan", review: "Perlu tinjauan", failed: "Gagal" };
+  for (const job of state.jobs) {
+    if (["queued", "backlog", "draft", "running", "failed"].includes(job.status)) {
+      const row = document.createElement("article"); row.className = "response-card";
+      const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = job.title;
+      const detail = document.createElement("p"); detail.className = "mt-2 text-sm text-muted"; detail.textContent = `${statuses[job.status]} · ${job.format} · ${job.source.researchTitle} versi ${job.source.version}${job.scheduledAt ? ` · ${new Date(job.scheduledAt).toLocaleString("id-ID", { timeZone: state.timeZone })}` : ""}`;
+      row.append(heading, detail);
+      if (job.error) { const error = document.createElement("p"); error.className = "mt-2 text-sm text-amber-400"; error.textContent = job.error; row.append(error); }
+      const actions = document.createElement("div"); actions.className = "mt-3 flex flex-wrap gap-2";
+      if (job.status !== "running") { actions.append(contentButton("Jalankan", () => contentAction({ action: "run_now", id: job.id })), contentButton("Jadwalkan ulang", () => scheduleContent(job))); if (job.status === "queued") actions.append(contentButton("Batalkan jadwal", () => contentAction({ action: "cancel", id: job.id }))); actions.append(contentButton("Backlog", () => contentAction({ action: "backlog", id: job.id }))); }
+      row.append(actions); queue.append(row);
+    }
+    if (job.status === "failed") { const failure = document.createElement("article"); failure.className = "response-card"; const heading = document.createElement("h4"); heading.className = "font-semibold"; heading.textContent = `${job.title} · Gagal`; const error = document.createElement("p"); error.className = "mt-2 text-sm text-amber-400 whitespace-pre-wrap"; error.textContent = job.error || "Produksi konten gagal."; failure.append(heading, error); results.append(failure); }
+    for (const version of [...job.versions].reverse()) { results.append(contentVersionCard(job, version)); if (version.review === "approved") bank.append(contentVersionCard(job, version)); }
+  }
+  if (!queue.childElementCount) queue.textContent = "Antrean dan backlog kosong.";
+  if (!results.childElementCount) results.textContent = "Belum ada hasil konten.";
+  if (!bank.childElementCount) bank.textContent = "Belum ada konten yang disetujui.";
+  } finally { contentRefreshing = false; }
+}
+
+function scheduleContent(job) {
+  const value = prompt(`Waktu jadwal (${contentState.timeZone}, YYYY-MM-DD HH:mm)`, job.scheduledAt ? contentLocal(job.scheduledAt).replace("T", " ") : "");
+  if (!value) return;
+  try { contentAction({ action: "schedule", id: job.id, scheduledAt: contentIso(value) }); } catch (error) { notice(error.message); }
+}
+
+function contentLocal(iso) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: contentState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
+}
+
+function contentIso(local) {
+  const value = local.replace("T", " ").slice(0, 16);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) throw new Error("Format waktu harus YYYY-MM-DD HH:mm.");
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone: contentState.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  let guess = Date.parse(`${value}:00Z`);
+  for (let i = 0; i < 3; i++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((part) => [part.type, part.value]));
+    guess += Date.parse(`${value}:00Z`) - Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
+  }
+  const iso = new Date(guess).toISOString();
+  if (contentLocal(iso) !== value || guess <= Date.now()) throw new Error("Pilih waktu lokal yang valid di masa depan.");
+  return iso;
 }
 
 function renderTelegramSettings(data) {
@@ -527,6 +659,7 @@ async function start() {
     byId("app").classList.remove("hidden");
     await refresh();
     setInterval(refresh, 60000);
+    setInterval(() => { if (contentPages.has(view)) refreshContent().catch((error) => notice(error.message)); }, 15000);
   } catch {
     byId("login").classList.remove("hidden");
     byId("app").classList.add("hidden");
@@ -547,6 +680,7 @@ byId("login-form").addEventListener("submit", async (event) => {
 byId("logout").addEventListener("click", async () => { await run(() => api("/api/logout", {})); location.reload(); });
 for (const button of document.querySelectorAll(".nav[data-page]")) button.addEventListener("click", () => page(button.dataset.page));
 byId("research-toggle").addEventListener("click", () => setResearchMenu(byId("research-toggle").getAttribute("aria-expanded") !== "true"));
+byId("content-toggle").addEventListener("click", () => setContentMenu(byId("content-toggle").getAttribute("aria-expanded") !== "true"));
 byId("preset-notification").addEventListener("click", () => applyTelegramPreset("notification_only"));
 byId("preset-full").addEventListener("click", () => applyTelegramPreset("full_control"));
 byId("telegram-settings-form").addEventListener("submit", async (event) => {
@@ -576,6 +710,23 @@ byId("research-form").addEventListener("submit", async (event) => {
 });
 byId("research-reset").addEventListener("click", () => { byId("research-form").reset(); byId("research-id").value = ""; });
 byId("research-settings-form").addEventListener("submit", (event) => { event.preventDefault(); researchAction({ action: "settings", enabled: byId("research-enabled").checked, timeZone: byId("research-timezone").value }); });
+byId("content-mode").addEventListener("change", () => {
+  const scheduled = byId("content-mode").value === "scheduled";
+  byId("content-schedule-wrap").classList.toggle("hidden", !scheduled);
+  byId("content-scheduled-at").required = scheduled;
+});
+byId("content-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const [researchId, researchVersion] = byId("content-source").value.split(":");
+  const mode = byId("content-mode").value;
+  let scheduledAt;
+  try { if (mode === "scheduled") scheduledAt = contentIso(byId("content-scheduled-at").value); }
+  catch (error) { notice(error.message); return; }
+  const content = { title: byId("content-title").value, format: byId("content-format").value, targetAudience: byId("content-audience").value, tone: byId("content-tone").value, instructions: byId("content-instructions").value, model: byId("content-model").value, maxOutputTokens: Number(byId("content-tokens").value) };
+  const result = await run(() => api("/api/content-generator", { action: "create", researchId, researchVersion: Number(researchVersion), content, mode, scheduledAt }));
+  if (result) { byId("content-form").reset(); byId("content-tone").value = "Profesional dan natural"; byId("content-tokens").value = 2048; page(mode === "run_now" ? "content-results" : "content-queue"); }
+});
+byId("content-settings-form").addEventListener("submit", (event) => { event.preventDefault(); contentAction({ action: "settings", enabled: byId("content-enabled").checked, timeZone: byId("content-timezone").value }); });
 for (const button of document.querySelectorAll("[data-command]")) button.addEventListener("click", () => run(() => api("/api/command", { name: button.dataset.command })));
 for (const button of document.querySelectorAll("[data-callback]")) button.addEventListener("click", () => run(() => api("/api/callback", { data: button.dataset.callback })));
 byId("models-button").addEventListener("click", () => run(() => api("/api/command", { name: "models" })));

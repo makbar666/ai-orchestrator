@@ -1,6 +1,7 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { loadAIConfig, loadConfig, loadTelegramConfig } from "./config";
 import { ContentResearch } from "./content-research";
+import { ContentGenerator } from "./content-generator";
 import { GitHubClient } from "./github";
 import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
 import { aiCommands, TelegramAI } from "./telegram-ai";
@@ -109,6 +110,9 @@ async function main() {
   const research = await ContentResearch.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
     if (settings.enabled("notifications", "content_research")) await sendAdmin(message);
   });
+  const contentGenerator = await ContentGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
+    if (settings.enabled("notifications", "content_generation")) await sendAdmin(message);
+  });
   const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
     async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), keyboard.inline_keyboard.length ? { reply_markup: keyboard } : {}); },
     (ctx) => action(ctx, "resume"), buttonEnabled);
@@ -119,6 +123,7 @@ async function main() {
   let lastMonitorError = "Tidak ada";
   let timer: ReturnType<typeof setInterval> | undefined;
   let researchTimer: ReturnType<typeof setInterval> | undefined;
+  let contentTimer: ReturnType<typeof setInterval> | undefined;
   let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
 
   async function syncTelegramMenus(value: TelegramSettings): Promise<void> {
@@ -385,6 +390,25 @@ async function main() {
   const bridge: DashboardBridge = {
     research: () => research.snapshot(),
     researchModels: () => research.models(),
+    content: () => contentGenerator.snapshot(),
+    contentModels: () => contentGenerator.models(),
+    contentAction: async (input) => {
+      switch (input.action) {
+        case "create": {
+          const idea = research.snapshot().ideas.find((item) => item.id === input.researchId);
+          const version = idea?.versions.find((item) => item.number === input.researchVersion && item.review === "approved");
+          if (!idea || !version) throw new Error("Versi riset yang dipilih tidak lagi disetujui.");
+          return contentGenerator.create({ researchId: idea.id, researchTitle: idea.title, version: version.number, result: version.result, sourceVersionCreatedAt: version.createdAt }, input.content, input.mode, input.scheduledAt);
+        }
+        case "backlog": return contentGenerator.backlog(input.id);
+        case "schedule": return contentGenerator.schedule(input.id, input.scheduledAt);
+        case "cancel": return contentGenerator.cancel(input.id);
+        case "run_now": return contentGenerator.runNow(input.id);
+        case "review": return contentGenerator.review(input.id, input.number, input.decision, input.revisionRequest);
+        case "revise": return contentGenerator.revise(input.id);
+        case "settings": return contentGenerator.settings(input.enabled, input.timeZone);
+      }
+    },
     researchAction: async (input) => {
       switch (input.action) {
         case "create": return research.create(input.idea);
@@ -454,6 +478,7 @@ async function main() {
     ai.execution.stop();
     if (timer) clearInterval(timer);
     if (researchTimer) clearInterval(researchTimer);
+    if (contentTimer) clearInterval(contentTimer);
     dashboard.stop();
     if (bot.isRunning()) await bot.stop();
   }
@@ -470,7 +495,9 @@ async function main() {
         console.log("[OK] Telegram connected. Scheduler: Paused. Administrator private chat only.");
         timer = setInterval(() => { void tick(); }, 60_000);
         researchTimer = setInterval(() => { void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal.")); }, 60_000);
+        contentTimer = setInterval(() => { void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal.")); }, 60_000);
         void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal."));
+        void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal."));
       },
     });
   } finally {
