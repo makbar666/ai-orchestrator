@@ -28,7 +28,7 @@ function showCards(cards) {
   target.replaceChildren();
   for (const card of cards) {
     const block = document.createElement("div");
-    block.className = "rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm";
+    block.className = "response-card";
     const body = document.createElement("pre");
     body.className = "whitespace-pre-wrap break-words text-sm leading-relaxed";
     body.textContent = card.text;
@@ -38,7 +38,7 @@ function showCards(cards) {
       actions.className = "mt-4 flex flex-wrap gap-2";
       for (const button of card.buttons) {
         const element = document.createElement("button");
-        element.className = "rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500";
+        element.className = "action-button";
         element.textContent = button.text;
         element.addEventListener("click", () => run(() => api("/api/callback", { data: button.data })));
         actions.append(element);
@@ -120,7 +120,7 @@ function render(data) {
     meta.textContent = `${item.repository} · ${item.priority} · ${item.ready ? "Ready" : "Belum Ready"} · ${item.schedule?.mode === "scheduled" ? makassarLabel(item.schedule.at) : item.schedule?.mode === "backlog" ? "Backlog" : "Jalankan sekarang"}${item.attempted ? " · Sudah dicoba" : ""}`;
     info.append(title, meta);
     const edit = document.createElement("button");
-    edit.className = "text-sm font-medium text-indigo-600";
+    edit.className = "text-link";
     edit.textContent = "Ubah";
     edit.addEventListener("click", () => {
       byId("ticket-repo").value = item.repository;
@@ -147,7 +147,7 @@ function render(data) {
     const actions = document.createElement("div");
     actions.className = "flex gap-2";
     const reschedule = document.createElement("button");
-    reschedule.className = "secondary";
+    reschedule.className = "action-button";
     reschedule.textContent = "Jadwal ulang";
     reschedule.addEventListener("click", async () => {
       const value = prompt("Waktu baru (WITA, format YYYY-MM-DD HH:mm)", makassarInput(item.schedule.at).replace("T", " "));
@@ -159,7 +159,7 @@ function render(data) {
       await run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "scheduled", at }));
     });
     const cancel = document.createElement("button");
-    cancel.className = "secondary";
+    cancel.className = "action-button";
     cancel.textContent = "Batalkan jadwal";
     cancel.addEventListener("click", () => run(() => api("/api/ticket/schedule", { repository: item.repository, issue: item.number, mode: "backlog" })));
     actions.append(reschedule, cancel);
@@ -168,22 +168,33 @@ function render(data) {
   }
   if (!scheduleList.childElementCount) scheduleList.textContent = "Belum ada tiket terjadwal.";
   text("connection", "Terhubung");
+  byId("connection").classList.remove("is-offline");
 }
 
 async function refresh() {
   try { render(await api("/api/overview")); }
   catch (error) {
     text("connection", "Terputus");
+    byId("connection").classList.add("is-offline");
     if (error.message.includes("Sesi")) location.reload();
   }
 }
 
 function page(name) {
+  const change = () => {
+    for (const section of document.querySelectorAll(".page")) section.classList.toggle("hidden", section.id !== `page-${name}`);
+    for (const button of document.querySelectorAll(".nav")) {
+      const active = button.dataset.page === name;
+      button.classList.toggle("is-active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    text("page-title", titles[name]);
+    byId("response").classList.add("hidden");
+  };
+  if (name !== view && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(change);
+  else change();
   view = name;
-  for (const section of document.querySelectorAll(".page")) section.classList.toggle("hidden", section.id !== `page-${name}`);
-  for (const button of document.querySelectorAll(".nav")) button.classList.toggle("bg-indigo-50", button.dataset.page === name);
-  text("page-title", titles[name]);
-  byId("response").classList.add("hidden");
   if (name === "telegram-settings" && csrf) loadTelegramSettings().catch((error) => notice(error.message));
 }
 
@@ -194,10 +205,10 @@ function renderTelegramSettings(data) {
     target.replaceChildren();
     for (const [key, title] of data.definitions[group]) {
       const label = document.createElement("label");
-      label.className = "flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm";
+      label.className = "settings-option";
       const input = document.createElement("input");
       input.type = "checkbox";
-      input.className = "h-4 w-4 accent-indigo-600";
+      input.className = "settings-toggle";
       input.dataset.group = group;
       input.dataset.key = key;
       input.checked = data.settings[group][key];
