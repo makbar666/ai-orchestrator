@@ -10,6 +10,9 @@ export type DashboardBridge = {
   research(): unknown;
   researchModels(): Promise<unknown>;
   researchAction(input: any): Promise<unknown>;
+  content(): unknown;
+  contentModels(): Promise<unknown>;
+  contentAction(input: any): Promise<unknown>;
   overview(): Promise<unknown>;
   command(name: string, value?: string): Promise<Card[]>;
   callback(data: string): Promise<Card[]>;
@@ -175,6 +178,19 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
               || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))) return error("Permintaan riset tidak valid.");
           await bridge.researchAction(input);
           return json({ message: "Perubahan riset disimpan." });
+        }
+        if (url.pathname === "/api/content-generator" && request.method === "GET") return json(bridge.content());
+        if (url.pathname === "/api/content-generator/models" && request.method === "GET") return json(await bridge.contentModels());
+        if (url.pathname === "/api/content-generator" && request.method === "POST") {
+          const input = await body(request, 32_768);
+          if (!input || typeof input !== "object" || !["create", "backlog", "schedule", "cancel", "run_now", "review", "revise", "settings"].includes(input.action)
+            || (["create", "settings"].includes(input.action) === false && (typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)))
+            || (input.action === "create" && (typeof input.researchId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.researchId) || !Number.isSafeInteger(input.researchVersion) || !input.content || typeof input.content !== "object" || Array.isArray(input.content) || !["run_now", "scheduled", "backlog"].includes(input.mode) || (input.mode === "scheduled" && typeof input.scheduledAt !== "string")))
+            || (input.action === "schedule" && typeof input.scheduledAt !== "string")
+            || (input.action === "settings" && (typeof input.enabled !== "boolean" || typeof input.timeZone !== "string"))
+            || (input.action === "review" && (!Number.isSafeInteger(input.number) || input.number < 1 || !["approved", "rejected", "revision_requested"].includes(input.decision) || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))) return error("Permintaan produksi konten tidak valid.");
+          await bridge.contentAction(input);
+          return json({ message: "Perubahan produksi konten disimpan." });
         }
         if (url.pathname === "/api/telegram-settings" && request.method === "GET") return json(bridge.telegramSettings());
         if (url.pathname === "/api/telegram-settings" && request.method === "POST") return json({ settings: await bridge.saveTelegramSettings(await body(request)), message: "Pengaturan Telegram disimpan dan langsung diterapkan." });

@@ -41,6 +41,15 @@
             <button data-page="approved-research" class="nav"><span aria-hidden="true">✓</span> Riset Disetujui</button>
           </div>
         </div>
+        <div class="research-group">
+          <button id="content-toggle" type="button" class="nav research-toggle" aria-expanded="false" aria-controls="content-links"><span aria-hidden="true">✎</span> Produksi Konten <span class="research-chevron" aria-hidden="true">⌄</span></button>
+          <div id="content-links" class="research-links" hidden>
+            <button data-page="content-create" class="nav"><span aria-hidden="true">＋</span> Buat Konten</button>
+            <button data-page="content-queue" class="nav"><span aria-hidden="true">◷</span> Antrean Konten</button>
+            <button data-page="content-results" class="nav"><span aria-hidden="true">≡</span> Hasil Konten</button>
+            <button data-page="approved-content" class="nav"><span aria-hidden="true">✓</span> Konten Disetujui</button>
+          </div>
+        </div>
         <button data-page="ai" class="nav"><span aria-hidden="true">✧</span> Kontrol AI</button>
         <button data-page="git" class="nav"><span aria-hidden="true">⑂</span> Pengelola Git</button>
         <button data-page="logs" class="nav"><span aria-hidden="true">≡</span> Log</button>
@@ -116,6 +125,22 @@
         </section>
         <section id="page-research-results" class="page hidden"><div class="card"><h3 class="font-semibold">Riwayat hasil riset</h3><p class="mt-1 text-sm text-muted">Setiap eksekusi menyimpan versi baru. Hasil berdasarkan masukan Anda, tanpa verifikasi web, dan perlu keputusan administrator.</p><div id="research-results-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
         <section id="page-approved-research" class="page hidden"><div class="card"><h3 class="font-semibold">Riset Disetujui</h3><div id="approved-research-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
+        <section id="page-content-create" class="page hidden space-y-5">
+          <div class="card"><h3 class="font-semibold">Buat Konten</h3><p class="mt-1 text-sm text-muted">Pilih versi riset yang disetujui. Sumber yang disimpan pada pekerjaan tidak berubah.</p>
+            <form id="content-form" class="mt-4 grid gap-3"><label class="field">Riset disetujui<select id="content-source" class="input" required><option value="">Pilih versi riset</option></select></label>
+              <label class="field">Judul Konten<input id="content-title" class="input" maxlength="256" required></label>
+              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Format<select id="content-format" class="input"><option>Instagram Caption</option><option>Facebook Post</option><option>LinkedIn Post</option><option>Thread</option><option>Short Video Script</option><option>Instagram Carousel</option><option>Blog Article</option><option>Image Prompt</option></select></label><label class="field">Model 9Router<select id="content-model" class="input" required><option value="">Memuat model...</option></select></label></div>
+              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Target audiens<input id="content-audience" class="input" maxlength="1000" required></label><label class="field">Nada tulisan<input id="content-tone" class="input" maxlength="500" value="Profesional dan natural" required></label></div>
+              <label class="field">Instruksi khusus<textarea id="content-instructions" class="input min-h-24" maxlength="3000"></textarea></label>
+              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Batas token keluaran<input id="content-tokens" class="input" type="number" min="128" max="8192" value="2048" required></label><label class="field">Mulai<select id="content-mode" class="input"><option value="run_now">Jalankan sekarang</option><option value="scheduled">Jadwalkan</option><option value="backlog">Simpan di backlog</option></select></label></div>
+              <label id="content-schedule-wrap" class="field hidden">Waktu jadwal<input id="content-scheduled-at" class="input" type="datetime-local"></label><p id="content-model-note" class="text-sm text-muted" role="status"></p>
+              <button class="primary w-fit" type="submit">Buat Pekerjaan Konten</button>
+            </form>
+          </div>
+        </section>
+        <section id="page-content-queue" class="page hidden space-y-5"><div class="card"><h3 class="font-semibold">Pengaturan antrean konten</h3><p class="mt-1 text-sm text-muted">Scheduler produksi konten terpisah dan tetap nonaktif sampai diaktifkan.</p><form id="content-settings-form" class="mt-4 grid gap-3"><label class="settings-option w-fit"><input id="content-enabled" type="checkbox"> Aktifkan jadwal otomatis</label><label class="field">Zona waktu IANA<input id="content-timezone" class="input" value="Asia/Makassar" required></label><button class="primary w-fit" type="submit">Simpan pengaturan</button></form></div><div class="card"><h3 class="font-semibold">Antrean dan backlog</h3><div id="content-queue-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
+        <section id="page-content-results" class="page hidden"><div class="card"><h3 class="font-semibold">Hasil dan riwayat konten</h3><p class="mt-1 text-sm text-muted">Setiap eksekusi menyimpan versi untuk ditinjau administrator. Konten tidak dipublikasikan otomatis.</p><div id="content-results-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
+        <section id="page-approved-content" class="page hidden"><div class="card"><h3 class="font-semibold">Bank Konten Disetujui</h3><div id="approved-content-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
         <section id="page-tickets" class="page hidden space-y-5">
           <div class="card">
             <div class="flex items-center justify-between mb-4">
