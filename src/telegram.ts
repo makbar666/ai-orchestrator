@@ -116,10 +116,20 @@ async function main() {
   });
   const imageGenerator = await ImageGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (notice) => {
     if (!settings.enabled("notifications", "image_generation")) return;
-    if (!notice.filePath || !notice.mimeType) { await sendAdmin(notice.message); return; }
+    if (notice.filePaths && notice.filePaths.length > 1) {
+      try {
+        const media: Parameters<typeof bot.api.sendMediaGroup>[1] = await Promise.all(notice.filePaths.slice(0, 10).map(async (file, index) => {
+          const bytes = await readFile(file.filePath), ext = file.mimeType === "image/jpeg" ? "jpg" : file.mimeType === "image/webp" ? "webp" : "png";
+          return { type: "photo", media: new InputFile(bytes, `magetask-${index + 1}.${ext}`), ...(index === 0 ? { caption: safe(notice.message).slice(0, 1000) } : {}) };
+        }));
+        await bot.api.sendMediaGroup(adminId, media); return;
+      } catch { await sendAdmin(notice.message); return; }
+    }
+    const imageFile = notice.filePaths?.[0] ?? (notice.filePath && notice.mimeType ? { filePath: notice.filePath, mimeType: notice.mimeType } : undefined);
+    if (!imageFile) { await sendAdmin(notice.message); return; }
     try {
-      const bytes = await readFile(notice.filePath);
-      const extension = notice.mimeType === "image/jpeg" ? "jpg" : notice.mimeType === "image/webp" ? "webp" : "png";
+      const bytes = await readFile(imageFile.filePath);
+      const extension = imageFile.mimeType === "image/jpeg" ? "jpg" : imageFile.mimeType === "image/webp" ? "webp" : "png";
       await bot.api.sendPhoto(adminId, new InputFile(bytes, `magetask.${extension}`), { caption: safe(notice.message).slice(0, 1000) });
     } catch { await sendAdmin(notice.message); }
   });
@@ -422,6 +432,7 @@ async function main() {
     },
     images: () => imageGenerator.snapshot(),
     imageModels: () => imageGenerator.models(),
+    imageModelReferenceSupport: (model) => imageGenerator.modelReferenceSupport(model),
     imageAction: async (input) => {
       switch (input.action) {
         case "create": {
@@ -435,11 +446,16 @@ async function main() {
         case "cancel": return imageGenerator.cancel(input.id);
         case "run_now": return imageGenerator.runNow(input.id);
         case "review": return imageGenerator.review(input.id, input.number, input.decision, input.revisionRequest);
-        case "regenerate": return imageGenerator.regenerate(input.id, input.number);
+        case "regenerate": return input.imageIndex ? imageGenerator.regenerateImage(input.id, input.imageIndex) : imageGenerator.regenerate(input.id, input.number);
         case "settings": return imageGenerator.settings(input.enabled, input.timeZone);
+        case "retry_failed": return imageGenerator.retryFailed(input.id);
+        case "template_save": return imageGenerator.saveTemplate(input.template).then((id) => ({ id }));
+        case "template_delete": return imageGenerator.deleteTemplate(input.id);
       }
     },
     imageFile: (id, version) => imageGenerator.file(id, version),
+    imageTemplateFile: (id, assetId) => imageGenerator.templateFile(id, assetId),
+    uploadImageTemplateFile: (id, bytes, mimeType, filename) => imageGenerator.uploadTemplateImage(id, bytes, mimeType, filename),
     researchAction: async (input) => {
       switch (input.action) {
         case "create": return research.create(input.idea);

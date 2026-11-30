@@ -15,8 +15,11 @@ export type DashboardBridge = {
   contentAction(input: any): Promise<unknown>;
   images(): unknown;
   imageModels(): Promise<unknown>;
+  imageModelReferenceSupport(model: string): Promise<unknown>;
   imageAction(input: any): Promise<unknown>;
   imageFile(id: string, version: number): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }>;
+  imageTemplateFile(id: string, assetId: string): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }>;
+  uploadImageTemplateFile(id: string, bytes: Uint8Array, mimeType: string, filename: string): Promise<unknown>;
   overview(): Promise<unknown>;
   command(name: string, value?: string): Promise<Card[]>;
   callback(data: string): Promise<Card[]>;
@@ -140,7 +143,9 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
         if (request.method === "POST") {
           const origin = request.headers.get("origin");
           if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}` && (!publicRequest || origin !== `https://${publicHost}`)) return error("Asal permintaan tidak diizinkan.", 403);
-          if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return error("Format permintaan tidak valid.", 415);
+          const contentType = request.headers.get("content-type")?.split(";")[0];
+          const isImageUpload = url.pathname === "/api/image-generator/templates/file" && contentType === "multipart/form-data";
+          if (contentType !== "application/json" && !isImageUpload) return error("Format permintaan tidak valid.", 415);
         }
         if (url.pathname === "/api/code" && request.method === "POST") {
           if (Date.now() < nextCodeAt) return error("Tunggu sebelum meminta kode baru.", 429);
@@ -203,19 +208,40 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           const bodyBytes = new Uint8Array(file.bytes.byteLength); bodyBytes.set(file.bytes);
           return new Response(bodyBytes.buffer as ArrayBuffer, { headers: { ...headers, "Content-Type": file.mimeType, "Content-Disposition": `${disposition}; filename=\"${file.filename}\"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
         }
+        const templateFile = /^\/api\/image-generator\/templates\/file\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(url.pathname);
+        if (templateFile && request.method === "GET") {
+          const file = await bridge.imageTemplateFile(templateFile[1], templateFile[2]);
+          const bodyBytes = new Uint8Array(file.bytes.byteLength); bodyBytes.set(file.bytes);
+          return new Response(bodyBytes.buffer as ArrayBuffer, { headers: { ...headers, "Content-Type": file.mimeType, "Content-Disposition": `inline; filename="${file.filename.replace(/[\"\\\r\n]/g, "_")}"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
+        }
         if (url.pathname === "/api/image-generator" && request.method === "GET") return json(bridge.images());
         if (url.pathname === "/api/image-generator/models" && request.method === "GET") return json(await bridge.imageModels());
+        if (url.pathname === "/api/image-generator/model-reference" && request.method === "GET") {
+          const model = url.searchParams.get("model") ?? "";
+          if (!model || model.length > 256 || /[\u0000-\u001f]/.test(model)) return error("Model gambar tidak valid.");
+          return json(await bridge.imageModelReferenceSupport(model));
+        }
+        if (url.pathname === "/api/image-generator/templates/file" && request.method === "POST") {
+          const length = Number(request.headers.get("content-length") ?? 0);
+          if (!length || length > 11 * 1024 * 1024) return error("Ukuran unggahan gambar melebihi batas 10 MB.", 413);
+          const form = await request.formData(), id = form.get("id"), file = form.get("file");
+          if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !(file instanceof File) || file.size > 10 * 1024 * 1024) return error("Data unggahan Master Referensi tidak valid.");
+          await bridge.uploadImageTemplateFile(id, new Uint8Array(await file.arrayBuffer()), file.type, file.name);
+          return json({ message: "Gambar referensi disimpan secara privat." });
+        }
         if (url.pathname === "/api/image-generator" && request.method === "POST") {
           const input = await body(request, 32_768);
-          if (!input || typeof input !== "object" || !["create", "backlog", "schedule", "cancel", "run_now", "review", "regenerate", "settings"].includes(input.action)
-            || (["create", "settings"].includes(input.action) === false && (typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)))
+          if (!input || typeof input !== "object" || !["create", "backlog", "schedule", "cancel", "run_now", "retry_failed", "review", "regenerate", "settings", "template_save", "template_delete"].includes(input.action)
+            || (["create", "settings", "template_save"].includes(input.action) === false && (typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)))
             || (input.action === "create" && (typeof input.contentJobId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.contentJobId) || !Number.isSafeInteger(input.contentVersion) || !input.image || typeof input.image !== "object" || Array.isArray(input.image) || !["run_now", "scheduled", "backlog"].includes(input.mode) || (input.mode === "scheduled" && typeof input.scheduledAt !== "string")))
             || (input.action === "schedule" && typeof input.scheduledAt !== "string")
             || (input.action === "settings" && (typeof input.enabled !== "boolean" || typeof input.timeZone !== "string"))
+            || (input.action === "template_save" && (!input.template || typeof input.template !== "object" || Array.isArray(input.template)))
             || (input.action === "review" && (!Number.isSafeInteger(input.number) || input.number < 1 || !["approved", "rejected", "revision_requested"].includes(input.decision) || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))
-            || (input.action === "regenerate" && input.number !== undefined && (!Number.isSafeInteger(input.number) || input.number < 1))) return error("Permintaan produksi gambar tidak valid.");
-          await bridge.imageAction(input);
-          return json({ message: "Perubahan produksi gambar disimpan." });
+            || (input.action === "regenerate" && input.number !== undefined && (!Number.isSafeInteger(input.number) || input.number < 1))
+            || (input.action === "regenerate" && input.imageIndex !== undefined && (!Number.isSafeInteger(input.imageIndex) || input.imageIndex < 1 || input.imageIndex > 10))) return error("Permintaan produksi gambar tidak valid.");
+          const result = await bridge.imageAction(input);
+          return json({ message: "Perubahan produksi gambar disimpan.", result });
         }
         if (url.pathname === "/api/telegram-settings" && request.method === "GET") return json(bridge.telegramSettings());
         if (url.pathname === "/api/telegram-settings" && request.method === "POST") return json({ settings: await bridge.saveTelegramSettings(await body(request)), message: "Pengaturan Telegram disimpan dan langsung diterapkan." });
