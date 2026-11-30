@@ -32,10 +32,15 @@
         <button data-page="dashboard" class="nav"><span aria-hidden="true">▦</span> Dasbor</button>
         <button data-page="projects" class="nav"><span aria-hidden="true">◇</span> Proyek</button>
         <button data-page="tickets" class="nav"><span aria-hidden="true">▤</span> Tiket</button>
-        <button data-page="idea-bank" class="nav"><span aria-hidden="true">▤</span> Bank Ide</button>
-        <button data-page="research-queue" class="nav"><span aria-hidden="true">◷</span> Antrean Riset</button>
-        <button data-page="research-results" class="nav"><span aria-hidden="true">≡</span> Hasil Riset</button>
-        <button data-page="approved-research" class="nav"><span aria-hidden="true">✓</span> Riset Disetujui</button>
+        <div class="research-group">
+          <button id="research-toggle" type="button" class="nav research-toggle" aria-expanded="false" aria-controls="research-links"><span aria-hidden="true">▤</span> Riset Konten <span class="research-chevron" aria-hidden="true">⌄</span></button>
+          <div id="research-links" class="research-links" hidden>
+            <button data-page="idea-bank" class="nav"><span aria-hidden="true">▤</span> Bank Ide</button>
+            <button data-page="research-queue" class="nav"><span aria-hidden="true">◷</span> Antrean Riset</button>
+            <button data-page="research-results" class="nav"><span aria-hidden="true">≡</span> Hasil Riset</button>
+            <button data-page="approved-research" class="nav"><span aria-hidden="true">✓</span> Riset Disetujui</button>
+          </div>
+        </div>
         <button data-page="ai" class="nav"><span aria-hidden="true">✧</span> Kontrol AI</button>
         <button data-page="git" class="nav"><span aria-hidden="true">⑂</span> Pengelola Git</button>
         <button data-page="logs" class="nav"><span aria-hidden="true">≡</span> Log</button>
