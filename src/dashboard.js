@@ -28,7 +28,7 @@ function showCards(cards) {
   target.replaceChildren();
   for (const card of cards) {
     const block = document.createElement("div");
-    block.className = "card";
+    block.className = "rounded-2xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl backdrop-blur-sm";
     const body = document.createElement("pre");
     body.className = "whitespace-pre-wrap break-words text-sm leading-relaxed";
     body.textContent = card.text;
@@ -38,7 +38,7 @@ function showCards(cards) {
       actions.className = "mt-4 flex flex-wrap gap-2";
       for (const button of card.buttons) {
         const element = document.createElement("button");
-        element.className = "secondary";
+        element.className = "rounded-lg border border-slate-600 bg-slate-800/80 px-4 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-700 hover:border-slate-500";
         element.textContent = button.text;
         element.addEventListener("click", () => run(() => api("/api/callback", { data: button.data })));
         actions.append(element);
@@ -281,3 +281,4 @@ byId("ticket-form").addEventListener("submit", async (event) => {
 });
 page(view);
 start();
+
