@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
-import { loadConfig, loadTelegramConfig } from "./config";
+import { loadAIConfig, loadConfig, loadTelegramConfig } from "./config";
+import { ContentResearch } from "./content-research";
 import { GitHubClient } from "./github";
 import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
 import { aiCommands, TelegramAI } from "./telegram-ai";
@@ -105,6 +106,9 @@ async function main() {
       throw error;
     }
   }, (ctx, key) => buttonEnabled(ctx, key));
+  const research = await ContentResearch.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
+    if (settings.enabled("notifications", "content_research")) await sendAdmin(message);
+  });
   const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
     async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), keyboard.inline_keyboard.length ? { reply_markup: keyboard } : {}); },
     (ctx) => action(ctx, "resume"), buttonEnabled);
@@ -114,6 +118,7 @@ async function main() {
   let lastCheck = "Belum pernah";
   let lastMonitorError = "Tidak ada";
   let timer: ReturnType<typeof setInterval> | undefined;
+  let researchTimer: ReturnType<typeof setInterval> | undefined;
   let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
 
   async function syncTelegramMenus(value: TelegramSettings): Promise<void> {
@@ -378,6 +383,21 @@ async function main() {
     },
   }) as unknown as Context;
   const bridge: DashboardBridge = {
+    research: () => research.snapshot(),
+    researchModels: () => research.models(),
+    researchAction: async (input) => {
+      switch (input.action) {
+        case "create": return research.create(input.idea);
+        case "edit": return research.edit(input.id, input.idea);
+        case "delete": return research.delete(input.id);
+        case "backlog": return research.backlog(input.id);
+        case "schedule": return research.schedule(input.id, input.scheduledAt);
+        case "cancel": return research.cancel(input.id);
+        case "review": return research.review(input.id, input.number, input.decision, input.revisionRequest);
+        case "run_now": return research.runNow(input.id);
+        case "settings": return research.settings(input.enabled, input.timeZone);
+      }
+    },
     async overview() {
       const data = await snapshot();
       const current = state.pending;
@@ -433,6 +453,7 @@ async function main() {
     generation++;
     ai.execution.stop();
     if (timer) clearInterval(timer);
+    if (researchTimer) clearInterval(researchTimer);
     dashboard.stop();
     if (bot.isRunning()) await bot.stop();
   }
@@ -448,6 +469,8 @@ async function main() {
       onStart: () => {
         console.log("[OK] Telegram connected. Scheduler: Paused. Administrator private chat only.");
         timer = setInterval(() => { void tick(); }, 60_000);
+        researchTimer = setInterval(() => { void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal.")); }, 60_000);
+        void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal."));
       },
     });
   } finally {

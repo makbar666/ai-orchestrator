@@ -105,6 +105,9 @@ input[type="checkbox"] { accent-color: #3448fb; }
 .secondary, .action-button { background: #1b1b1e; color: #dfdfe3; }
 .secondary:hover, .action-button:hover { border-color: #696a78; background: #29292e; }
 .response-card { padding: 19px; border: 1px solid #34343b; border-radius: 15px; background: #111114; }
+#idea-list .response-card, #research-queue-list .response-card, #research-results-list .response-card, #approved-research-list .response-card { min-width: 0; overflow-wrap: anywhere; }
+#research-results-list summary, #approved-research-list summary { cursor: pointer; }
+#research-results-list summary:focus-visible, #approved-research-list summary:focus-visible { outline: 2px solid #6475ff; outline-offset: 3px; }
 .settings-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #303036; border-radius: 10px; background: #151518; color: #d7d7dc; font-size: .73rem; }
 .settings-option input { width: 15px; height: 15px; accent-color: #3448fb; }
 .text-link { color: #8895ff; font-size: .72rem; font-weight: 600; }

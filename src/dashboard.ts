@@ -7,6 +7,9 @@ import { redact } from "./secrets";
 
 type Card = { text: string; buttons?: { text: string; data: string }[] };
 export type DashboardBridge = {
+  research(): unknown;
+  researchModels(): Promise<unknown>;
+  researchAction(input: any): Promise<unknown>;
   overview(): Promise<unknown>;
   command(name: string, value?: string): Promise<Card[]>;
   callback(data: string): Promise<Card[]>;
@@ -40,10 +43,10 @@ function equal(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-async function body(request: Request): Promise<any> {
-  if (Number(request.headers.get("content-length") ?? 0) > 16_384) throw new Error("Permintaan terlalu besar.");
+async function body(request: Request, maxSize = 16_384): Promise<any> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxSize) throw new Error("Permintaan terlalu besar.");
   const raw = await request.text();
-  if (raw.length > 16_384) throw new Error("Permintaan terlalu besar.");
+  if (raw.length > maxSize) throw new Error("Permintaan terlalu besar.");
   try { return JSON.parse(raw); }
   catch { throw new Error("Format JSON tidak valid."); }
 }
@@ -159,6 +162,20 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           return new Response(JSON.stringify({ ok: true }), { headers: { ...headers, "Content-Type": "application/json", "Set-Cookie": `mage_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicRequest ? "; Secure" : ""}` } });
         }
         if (url.pathname === "/api/overview" && request.method === "GET") return json(await bridge.overview());
+        if (url.pathname === "/api/content-research" && request.method === "GET") return json(bridge.research());
+        if (url.pathname === "/api/content-research/models" && request.method === "GET") return json(await bridge.researchModels());
+        if (url.pathname === "/api/content-research" && request.method === "POST") {
+          const input = await body(request, 32_768);
+          if (!input || typeof input !== "object" || !["create", "edit", "delete", "backlog", "schedule", "cancel", "review", "run_now", "settings"].includes(input.action)
+            || (!["create", "settings"].includes(input.action) && (typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)))
+            || (["create", "edit"].includes(input.action) && (!input.idea || typeof input.idea !== "object" || Array.isArray(input.idea)))
+            || (input.action === "schedule" && typeof input.scheduledAt !== "string")
+            || (input.action === "settings" && (typeof input.enabled !== "boolean" || typeof input.timeZone !== "string"))
+            || (input.action === "review" && (!Number.isSafeInteger(input.number) || input.number < 1 || !["approved", "rejected", "revision_requested"].includes(input.decision)
+              || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))) return error("Permintaan riset tidak valid.");
+          await bridge.researchAction(input);
+          return json({ message: "Perubahan riset disimpan." });
+        }
         if (url.pathname === "/api/telegram-settings" && request.method === "GET") return json(bridge.telegramSettings());
         if (url.pathname === "/api/telegram-settings" && request.method === "POST") return json({ settings: await bridge.saveTelegramSettings(await body(request)), message: "Pengaturan Telegram disimpan dan langsung diterapkan." });
         if (url.pathname === "/api/command" && request.method === "POST") {

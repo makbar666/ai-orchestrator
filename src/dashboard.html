@@ -32,6 +32,10 @@
         <button data-page="dashboard" class="nav"><span aria-hidden="true">▦</span> Dasbor</button>
         <button data-page="projects" class="nav"><span aria-hidden="true">◇</span> Proyek</button>
         <button data-page="tickets" class="nav"><span aria-hidden="true">▤</span> Tiket</button>
+        <button data-page="idea-bank" class="nav"><span aria-hidden="true">▤</span> Bank Ide</button>
+        <button data-page="research-queue" class="nav"><span aria-hidden="true">◷</span> Antrean Riset</button>
+        <button data-page="research-results" class="nav"><span aria-hidden="true">≡</span> Hasil Riset</button>
+        <button data-page="approved-research" class="nav"><span aria-hidden="true">✓</span> Riset Disetujui</button>
         <button data-page="ai" class="nav"><span aria-hidden="true">✧</span> Kontrol AI</button>
         <button data-page="git" class="nav"><span aria-hidden="true">⑂</span> Pengelola Git</button>
         <button data-page="logs" class="nav"><span aria-hidden="true">≡</span> Log</button>
@@ -66,6 +70,28 @@
           <div class="card shortcuts-panel"><div class="section-heading"><div><h3>Akses cepat</h3><p>Buka area kerja</p></div></div><div class="shortcut-list"><button class="nav" data-page="tickets" type="button">Tiket <span>↗</span></button><button class="nav" data-page="ai" type="button">Kontrol AI <span>↗</span></button><button class="nav" data-page="logs" type="button">Log eksekusi <span>↗</span></button></div></div>
         </section>
         <section id="page-projects" class="page hidden"><div class="card"><h3 class="font-semibold">Repository yang diizinkan</h3><div id="project-list" class="mt-4 divide-y divide-slate-100"></div></div></section>
+        <section id="page-idea-bank" class="page hidden space-y-5">
+          <div class="card"><h3 class="font-semibold">Bank Ide</h3><p class="mt-1 text-sm text-muted">Simpan bahan riset, lalu jalankan sekarang, masukkan ke backlog, atau jadwalkan.</p>
+            <form id="research-form" class="mt-4 grid gap-3"><input id="research-id" type="hidden">
+              <label class="field">Judul<input id="research-title" class="input" maxlength="256" required></label>
+              <label class="field">Deskripsi<textarea id="research-description" class="input min-h-28" maxlength="5000" required></textarea></label>
+              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Kategori<input id="research-category" class="input" maxlength="100" required></label><label class="field">Prioritas<select id="research-priority" class="input"><option value="medium">Sedang</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="low">Rendah</option></select></label></div>
+              <label class="field">Target audiens<input id="research-audience" class="input" maxlength="1000" required></label>
+              <label class="field">Prompt riset khusus<textarea id="research-prompt" class="input" maxlength="3000"></textarea></label>
+              <div class="grid gap-3 sm:grid-cols-2"><label class="field">Model 9Router<select id="research-model" class="input" required><option value="">Memuat model...</option></select></label><label class="field">Batas token keluaran<input id="research-tokens" class="input" type="number" min="128" max="8192" value="2048" required></label></div>
+              <p id="research-model-note" class="text-sm text-muted" role="status"></p>
+              <label class="field">Teks referensi<textarea id="research-reference" class="input min-h-28" maxlength="12000"></textarea></label>
+              <div class="flex flex-wrap gap-2"><button class="primary" type="submit">Simpan ide</button><button id="research-reset" class="secondary" type="button">Ide baru</button></div>
+            </form>
+          </div><div class="card"><h3 class="font-semibold">Semua ide</h3><div id="idea-list" class="mt-4 grid gap-3" aria-live="polite"></div></div>
+        </section>
+        <section id="page-research-queue" class="page hidden space-y-5">
+          <div class="card"><h3 class="font-semibold">Pengaturan riset</h3><p class="mt-1 text-sm text-muted">Scheduler riset terpisah dari coding dan mati sampai administrator mengaktifkannya. Waktu ditampilkan dalam zona IANA pilihan Anda.</p>
+            <form id="research-settings-form" class="mt-4 grid gap-3"><label class="settings-option w-fit"><input id="research-enabled" type="checkbox"> Aktifkan eksekusi terjadwal</label><label class="field">Zona waktu IANA<input id="research-timezone" class="input" value="Asia/Makassar" required></label><button class="primary w-fit" type="submit">Simpan pengaturan riset</button></form></div>
+          <div class="card"><h3 class="font-semibold">Antrean dan backlog</h3><div id="research-queue-list" class="mt-4 grid gap-3" aria-live="polite"></div></div>
+        </section>
+        <section id="page-research-results" class="page hidden"><div class="card"><h3 class="font-semibold">Riwayat hasil riset</h3><p class="mt-1 text-sm text-muted">Setiap eksekusi menyimpan versi baru. Hasil berdasarkan masukan Anda, tanpa verifikasi web, dan perlu keputusan administrator.</p><div id="research-results-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
+        <section id="page-approved-research" class="page hidden"><div class="card"><h3 class="font-semibold">Riset Disetujui</h3><div id="approved-research-list" class="mt-4 grid gap-3" aria-live="polite"></div></div></section>
         <section id="page-tickets" class="page hidden space-y-5">
           <div class="card"><h3 class="font-semibold">Buat atau edit tiket</h3><p class="mt-1 text-sm text-slate-500">Perubahan GitHub memerlukan konfirmasi terpisah.</p>
             <form id="ticket-form" class="mt-5 grid gap-4">
