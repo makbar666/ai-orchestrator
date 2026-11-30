@@ -12,16 +12,31 @@ function setResearchMenu(open) {
   byId("research-links").hidden = !open;
 }
 
+function showLoading() {
+  const modal = byId("loading-modal");
+  if (modal) modal.classList.remove("hidden");
+}
+
+function hideLoading() {
+  const modal = byId("loading-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
 async function api(path, data) {
-  const response = await fetch(path, {
-    method: data === undefined ? "GET" : "POST",
-    headers: data === undefined ? {} : { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: data === undefined ? undefined : JSON.stringify(data),
-    credentials: "same-origin",
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Permintaan gagal.");
-  return result;
+  showLoading();
+  try {
+    const response = await fetch(path, {
+      method: data === undefined ? "GET" : "POST",
+      headers: data === undefined ? {} : { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: data === undefined ? undefined : JSON.stringify(data),
+      credentials: "same-origin",
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Permintaan gagal.");
+    return result;
+  } finally {
+    hideLoading();
+  }
 }
 
 function notice(text) {
