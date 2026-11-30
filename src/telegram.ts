@@ -1,14 +1,15 @@
-import { Bot, InlineKeyboard, type Context } from "grammy";
+import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import { loadAIConfig, loadConfig, loadTelegramConfig } from "./config";
+import { readFile, realpath } from "node:fs/promises";
 import { ContentResearch } from "./content-research";
 import { ContentGenerator } from "./content-generator";
+import { ImageGenerator } from "./image-generator";
 import { GitHubClient } from "./github";
 import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
 import { aiCommands, TelegramAI } from "./telegram-ai";
 import { redact } from "./secrets";
 import { AutomationState, excludedTask, type TicketSchedule } from "./automation-state";
 import { reviewWorkspaceResolved } from "./workspace";
-import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { GitManagement } from "./git-management";
 import { gitCommands, TelegramGit } from "./telegram-git";
@@ -113,6 +114,15 @@ async function main() {
   const contentGenerator = await ContentGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
     if (settings.enabled("notifications", "content_generation")) await sendAdmin(message);
   });
+  const imageGenerator = await ImageGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (notice) => {
+    if (!settings.enabled("notifications", "image_generation")) return;
+    if (!notice.filePath || !notice.mimeType) { await sendAdmin(notice.message); return; }
+    try {
+      const bytes = await readFile(notice.filePath);
+      const extension = notice.mimeType === "image/jpeg" ? "jpg" : notice.mimeType === "image/webp" ? "webp" : "png";
+      await bot.api.sendPhoto(adminId, new InputFile(bytes, `magetask.${extension}`), { caption: safe(notice.message).slice(0, 1000) });
+    } catch { await sendAdmin(notice.message); }
+  });
   const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
     async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), keyboard.inline_keyboard.length ? { reply_markup: keyboard } : {}); },
     (ctx) => action(ctx, "resume"), buttonEnabled);
@@ -124,6 +134,7 @@ async function main() {
   let timer: ReturnType<typeof setInterval> | undefined;
   let researchTimer: ReturnType<typeof setInterval> | undefined;
   let contentTimer: ReturnType<typeof setInterval> | undefined;
+  let imageTimer: ReturnType<typeof setInterval> | undefined;
   let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
 
   async function syncTelegramMenus(value: TelegramSettings): Promise<void> {
@@ -409,6 +420,26 @@ async function main() {
         case "settings": return contentGenerator.settings(input.enabled, input.timeZone);
       }
     },
+    images: () => imageGenerator.snapshot(),
+    imageModels: () => imageGenerator.models(),
+    imageAction: async (input) => {
+      switch (input.action) {
+        case "create": {
+          const job = contentGenerator.snapshot().jobs.find((item) => item.id === input.contentJobId);
+          const version = job?.versions.find((item) => item.number === input.contentVersion && item.review === "approved");
+          if (!job || !version) throw new Error("Versi konten yang dipilih tidak lagi disetujui.");
+          return imageGenerator.create({ contentJobId: job.id, contentTitle: job.title, version: version.number, result: version.result, versionCreatedAt: version.createdAt }, input.image, input.mode, input.scheduledAt);
+        }
+        case "backlog": return imageGenerator.backlog(input.id);
+        case "schedule": return imageGenerator.schedule(input.id, input.scheduledAt);
+        case "cancel": return imageGenerator.cancel(input.id);
+        case "run_now": return imageGenerator.runNow(input.id);
+        case "review": return imageGenerator.review(input.id, input.number, input.decision, input.revisionRequest);
+        case "regenerate": return imageGenerator.regenerate(input.id, input.number);
+        case "settings": return imageGenerator.settings(input.enabled, input.timeZone);
+      }
+    },
+    imageFile: (id, version) => imageGenerator.file(id, version),
     researchAction: async (input) => {
       switch (input.action) {
         case "create": return research.create(input.idea);
@@ -479,6 +510,7 @@ async function main() {
     if (timer) clearInterval(timer);
     if (researchTimer) clearInterval(researchTimer);
     if (contentTimer) clearInterval(contentTimer);
+    if (imageTimer) clearInterval(imageTimer);
     dashboard.stop();
     if (bot.isRunning()) await bot.stop();
   }
@@ -496,8 +528,10 @@ async function main() {
         timer = setInterval(() => { void tick(); }, 60_000);
         researchTimer = setInterval(() => { void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal.")); }, 60_000);
         contentTimer = setInterval(() => { void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal.")); }, 60_000);
+        imageTimer = setInterval(() => { void imageGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi gambar gagal.")); }, 60_000);
         void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal."));
         void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal."));
+        void imageGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi gambar gagal."));
       },
     });
   } finally {

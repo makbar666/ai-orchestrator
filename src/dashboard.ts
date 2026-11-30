@@ -13,6 +13,10 @@ export type DashboardBridge = {
   content(): unknown;
   contentModels(): Promise<unknown>;
   contentAction(input: any): Promise<unknown>;
+  images(): unknown;
+  imageModels(): Promise<unknown>;
+  imageAction(input: any): Promise<unknown>;
+  imageFile(id: string, version: number): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }>;
   overview(): Promise<unknown>;
   command(name: string, value?: string): Promise<Card[]>;
   callback(data: string): Promise<Card[]>;
@@ -191,6 +195,27 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
             || (input.action === "review" && (!Number.isSafeInteger(input.number) || input.number < 1 || !["approved", "rejected", "revision_requested"].includes(input.decision) || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))) return error("Permintaan produksi konten tidak valid.");
           await bridge.contentAction(input);
           return json({ message: "Perubahan produksi konten disimpan." });
+        }
+        const imageFile = /^\/api\/image-generator\/file\/([0-9a-f-]{36})\/([1-9]\d*)$/i.exec(url.pathname);
+        if (imageFile && request.method === "GET") {
+          const file = await bridge.imageFile(imageFile[1], Number(imageFile[2]));
+          const disposition = url.searchParams.get("download") === "1" ? "attachment" : "inline";
+          const bodyBytes = new Uint8Array(file.bytes.byteLength); bodyBytes.set(file.bytes);
+          return new Response(bodyBytes.buffer as ArrayBuffer, { headers: { ...headers, "Content-Type": file.mimeType, "Content-Disposition": `${disposition}; filename=\"${file.filename}\"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
+        }
+        if (url.pathname === "/api/image-generator" && request.method === "GET") return json(bridge.images());
+        if (url.pathname === "/api/image-generator/models" && request.method === "GET") return json(await bridge.imageModels());
+        if (url.pathname === "/api/image-generator" && request.method === "POST") {
+          const input = await body(request, 32_768);
+          if (!input || typeof input !== "object" || !["create", "backlog", "schedule", "cancel", "run_now", "review", "regenerate", "settings"].includes(input.action)
+            || (["create", "settings"].includes(input.action) === false && (typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)))
+            || (input.action === "create" && (typeof input.contentJobId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.contentJobId) || !Number.isSafeInteger(input.contentVersion) || !input.image || typeof input.image !== "object" || Array.isArray(input.image) || !["run_now", "scheduled", "backlog"].includes(input.mode) || (input.mode === "scheduled" && typeof input.scheduledAt !== "string")))
+            || (input.action === "schedule" && typeof input.scheduledAt !== "string")
+            || (input.action === "settings" && (typeof input.enabled !== "boolean" || typeof input.timeZone !== "string"))
+            || (input.action === "review" && (!Number.isSafeInteger(input.number) || input.number < 1 || !["approved", "rejected", "revision_requested"].includes(input.decision) || (input.decision === "revision_requested" && typeof input.revisionRequest !== "string")))
+            || (input.action === "regenerate" && input.number !== undefined && (!Number.isSafeInteger(input.number) || input.number < 1))) return error("Permintaan produksi gambar tidak valid.");
+          await bridge.imageAction(input);
+          return json({ message: "Perubahan produksi gambar disimpan." });
         }
         if (url.pathname === "/api/telegram-settings" && request.method === "GET") return json(bridge.telegramSettings());
         if (url.pathname === "/api/telegram-settings" && request.method === "POST") return json({ settings: await bridge.saveTelegramSettings(await body(request)), message: "Pengaturan Telegram disimpan dan langsung diterapkan." });

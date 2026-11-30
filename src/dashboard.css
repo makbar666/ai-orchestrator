@@ -2383,3 +2383,6 @@ input[type="checkbox"] {
 }
 .content-render .content-paragraph { line-height: 1.5; }
 .content-render .content-list { margin-top: .5rem; padding-left: 1.25rem; list-style: disc; }
+.image-textarea { min-height: 88px; }
+.image-preview { display: block; width: min(100%, 560px); max-height: 560px; object-fit: contain; border: 1px solid #34343b; border-radius: 12px; background: #080809; }
+.image-card { min-width: 0; overflow-wrap: anywhere; }
