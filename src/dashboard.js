@@ -7,6 +7,138 @@ const titles = { dashboard: "Dasbor", projects: "Proyek", tickets: "Tiket", "ide
 const researchPages = new Set(["idea-bank", "research-queue", "research-results", "approved-research"]);
 let researchState = null;
 
+// Modal Functions
+function openTicketModal(ticketData = null) {
+  const modal = byId("ticket-modal");
+  const title = byId("ticket-modal-title");
+  const form = byId("ticket-form");
+  
+  if (ticketData) {
+    title.textContent = "Edit Tiket";
+    byId("ticket-number").value = ticketData.number;
+    byId("ticket-repo").value = ticketData.repository;
+    byId("ticket-title").value = ticketData.title;
+    byId("ticket-body").value = ticketData.body || "";
+    byId("ticket-priority").value = ticketData.priority || "medium";
+    byId("ticket-ready").checked = ticketData.ready || false;
+    byId("ticket-mode").value = ticketData.mode || "run_now";
+  } else {
+    title.textContent = "Buat Tiket Baru";
+    form.reset();
+    byId("ticket-number").value = "";
+  }
+  
+  modal.classList.remove("hidden");
+}
+
+function closeTicketModal() {
+  const modal = byId("ticket-modal");
+  modal.classList.add("hidden");
+  byId("ticket-form").reset();
+  byId("ticket-number").value = "";
+}
+
+// Table Rendering Functions
+function renderProjectTable(projects) {
+  const tbody = byId("project-list");
+  tbody.replaceChildren();
+  
+  if (!projects || projects.length === 0) {
+    const row = document.createElement("tr");
+    row.innerHTML = '<td colspan="2" style="text-align: center; color: #929299;">Tidak ada proyek</td>';
+    tbody.append(row);
+    return;
+  }
+  
+  for (const project of projects) {
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${project.full_name}</td>
+      <td><span class="table-badge badge-ready">Aktif</span></td>
+    `;
+    tbody.append(row);
+  }
+}
+
+function renderTicketTable(tasks) {
+  const tbody = byId("ticket-list");
+  tbody.replaceChildren();
+  
+  if (!tasks || tasks.length === 0) {
+    const row = document.createElement("tr");
+    row.innerHTML = '<td colspan="6" style="text-align: center; color: #929299;">Tidak ada tiket</td>';
+    tbody.append(row);
+    return;
+  }
+  
+  for (const item of tasks) {
+    const row = document.createElement("tr");
+    const priorityClass = item.priority ? `badge-${item.priority}` : "badge-none";
+    const statusBadge = item.ready ? '<span class="table-badge badge-ready">Ready</span>' : '<span class="table-badge badge-pending">Pending</span>';
+    
+    row.innerHTML = `
+      <td>#${item.number}</td>
+      <td>${item.title}</td>
+      <td>${item.repository}</td>
+      <td><span class="table-badge ${priorityClass}">${item.priority || "none"}</span></td>
+      <td>${statusBadge}</td>
+      <td>
+        <div class="table-actions">
+          <button class="table-btn" onclick="editTicket('${item.repository}', ${item.number})">Edit</button>
+          <button class="table-btn table-btn-primary" onclick="scheduleTicket('${item.repository}', ${item.number})">Jadwal</button>
+        </div>
+      </td>
+    `;
+    tbody.append(row);
+  }
+}
+
+function renderScheduleTable(queue) {
+  const tbody = byId("schedule-list");
+  tbody.replaceChildren();
+  
+  if (!queue || queue.length === 0) {
+    const row = document.createElement("tr");
+    row.innerHTML = '<td colspan="4" style="text-align: center; color: #929299;">Tidak ada antrean</td>';
+    tbody.append(row);
+    return;
+  }
+  
+  for (const item of queue) {
+    const row = document.createElement("tr");
+    const scheduledTime = item.at ? makassarLabel(item.at) : "Segera";
+    
+    row.innerHTML = `
+      <td>#${item.number}</td>
+      <td>${item.title}</td>
+      <td>${item.repository}</td>
+      <td>${scheduledTime}</td>
+    `;
+    tbody.append(row);
+  }
+}
+
+// Global functions for inline onclick
+window.editTicket = async function(repository, number) {
+  if (!current) return;
+  const task = current.tasks.find(t => t.repository === repository && t.number === number);
+  if (task) openTicketModal(task);
+};
+
+window.scheduleTicket = async function(repository, number) {
+  const mode = prompt("Mode: run_now, scheduled, atau backlog?", "run_now");
+  if (!mode || !["run_now", "scheduled", "backlog"].includes(mode)) return;
+  
+  let at = null;
+  if (mode === "scheduled") {
+    const timeStr = prompt("Waktu (format: YYYY-MM-DDTHH:MM, zona waktu WITA):");
+    if (!timeStr) return;
+    at = new Date(`${timeStr}:00+08:00`).toISOString();
+  }
+  
+  await run(() => api("/api/ticket/schedule", { repository, issue: number, mode, at }));
+};
+
 function setResearchMenu(open) {
   byId("research-toggle").setAttribute("aria-expanded", String(open));
   byId("research-links").hidden = !open;
