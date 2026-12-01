@@ -32,6 +32,12 @@ notify() {
   (cd "$source" && DEPLOY_MESSAGE="$1" /usr/local/bin/bun "$release/scripts/notify-deploy.ts") >/dev/null 2>&1 || true
 }
 
+build_release() {
+  local path=$1
+  (cd "$path" && /usr/local/bin/bun install --frozen-lockfile && ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/tsc --noEmit -p tsconfig.frontend.json && /usr/local/bin/bun run build:frontend)
+  [[ -f "$path/dist/index.html" && -d "$path/dist/assets" ]] || { echo "React production assets are missing" >&2; exit 1; }
+}
+
 cleanup() {
   local code=$?
   trap - EXIT
@@ -79,7 +85,7 @@ if [[ ! -d "$release" ]]; then
   git clone --quiet --depth 1 --branch main "$repo" "$stage"
   [[ "$(git -C "$stage" rev-parse HEAD)" == "$sha" ]] || { echo "Fetched commit changed" >&2; exit 1; }
   [[ ! -e "$stage/.env" && -f "$stage/bun.lock" && -f "$stage/scripts/deploy.sh" ]] || { echo "Release contents are invalid" >&2; exit 1; }
-  (cd "$stage" && /usr/local/bin/bun install --frozen-lockfile && ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/tsc --noEmit -p tsconfig.frontend.json && /usr/local/bin/bun run build:frontend)
+  build_release "$stage"
   install -m 600 "$previous/.env" "$stage/.env"
   python3 - "$stage/.env" "$workspace" <<'PY'
 import sys
@@ -90,7 +96,12 @@ PY
   mv "$stage" "$release"
 else
   [[ "$(git -C "$release" rev-parse HEAD)" == "$sha" ]] || { echo "Existing release has a different commit" >&2; exit 1; }
+  if [[ ! -f "$release/dist/index.html" || ! -d "$release/dist/assets" ]]; then
+    build_release "$release"
+  fi
 fi
+
+[[ -f "$release/dist/index.html" && -d "$release/dist/assets" ]] || { echo "React production assets are missing" >&2; exit 1; }
 
 [[ "$(sed -n 's/^WorkingDirectory=//p' "$release/deploy/magetask.service")" == "$current" ]] || { echo "Service path is not the release link" >&2; exit 1; }
 cp -p "$unit" "$unit_backup"
