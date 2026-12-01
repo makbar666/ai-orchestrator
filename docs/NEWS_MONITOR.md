@@ -42,4 +42,32 @@ References: [GitHub Variables API](https://docs.github.com/en/rest/actions/varia
 
 ## Verification
 
+### Diagnosis dan pemasangan kredensial (Bahasa Indonesia)
+
+Pemeriksaan produksi 2026-12-01 menemukan `NEWS_GITHUB_TOKEN` tidak terpasang pada backend. Pemanggilan `NewsStore.config()` berhenti **sebelum mengirim permintaan API GitHub**; jadi belum ada HTTP 401/403 untuk menyimpulkan token kedaluwarsa atau salah izin. Log versi lama juga tidak merekam penyebab pembacaan yang ditelan oleh respons umum. Browser GitHub yang sudah login mengonfirmasi kedua Repository Variables, environment `news-monitor`, dan semua Actions Secrets belum ada; workflow ada tetapi belum pernah berjalan. Variables dibuat dengan `enabled:false`, `telegram:false`, `ai:false` dan state awal kosong hanya setelah ketiadaannya dikonfirmasi. Environment `news-monitor` kemudian dibuat dengan aturan branch `main` saja. Tidak ada state lama yang dihapus.
+
+Untuk menyelesaikan pemasangan secara manual:
+
+1. Buka **GitHub → Settings akun → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Owner `makbar666`, **Only select repositories → ai-orchestrator**, expiration terbatas. Token dasbor membutuhkan **Repository permissions: Variables → Read and write; Actions → Read and write**, Metadata read otomatis. Jangan memberikan Contents write, Administration, atau izin semua repository. Bila diminta SSO/approval organisasi, selesaikan melalui pemilik akun.
+2. Simpan token dasbor lewat kartu rahasia Pane `NEWS_DASHBOARD_TOKEN` (project `ai-orchestrator`), bukan chat. Di server, operator memasangnya sebagai `NEWS_GITHUB_TOKEN` pada `.env` persisten yang dipakai `/data/home/magetask-current/.env` (ikuti target symlink; jangan mengganti file dengan hanya satu variabel). Pertahankan pemilik layanan dan mode `0600`. Setelah memastikan tidak ada pekerjaan aktif, restart layanan melalui prosedur operasi yang disetujui. Periksa keberadaan variabel sebagai boolean saja, jangan mencetak nilainya. Bun memuat `.env` dari working directory layanan.
+3. Buat **token kedua untuk runner** dengan repository yang sama dan hanya **Variables → Read and write** (Metadata read otomatis). Buka **Repository → Settings → Environments → news-monitor → Environment secrets → Add environment secret**, nama `NEWS_GITHUB_TOKEN`. Tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ADMIN_ID` dari kredensial administrator yang sudah dipakai server, melalui penyimpanan rahasia; jangan meletakkannya dalam Variables. Token dasbor tidak perlu dibagikan ke runner.
+4. Pastikan **Settings → Secrets and variables → Actions → Variables** berisi `NEWS_MONITOR_CONFIG` dan `NEWS_MONITOR_STATE` pada tingkat **repository**, bukan hanya environment. Jangan membuat ulang/reset state bila sudah ada. Pada environment `news-monitor`, pastikan **Selected branches and tags → Branch main**; pertahankan seluruh aturan approval yang berlaku. Biarkan AI OFF sampai endpoint 9Router independen dan Secrets-nya tersedia.
+5. Muat ulang `/news`. Dengan token valid, backend harus membaca kedua Variables. Ubah ON (Telegram tetap OFF), simpan, lalu cek `enabled:true` pada Repository Variable; ubah kembali OFF dan cek `false`. Jalankan Preview hanya saat ON untuk memverifikasi dispatch ke main. Setelah diperiksa, uji satu digest dengan Telegram ON, pastikan history `delivered` dan `messageId` tercatat. Jangan mengulang manual status `uncertain`. Kembalikan toggle ke kondisi yang diinginkan administrator.
+6. Periksa halaman **Actions → News Monitor**: run `schedule` harus berasal dari main dan runner GitHub-hosted, tanpa SSH/Instabox. Saat Instabox sudah jeda secara alami, konfirmasikan run berikutnya lewat GitHub; jangan memaksa pause server yang sedang bekerja hanya untuk pengujian.
+
+Diagnostik aman yang dikembalikan API dasbor (`errorCode`) dan log backend/workflow:
+
+| Kode | Arti dan tindakan |
+| --- | --- |
+| `NEWS_TOKEN_MISSING` | Tidak ada token dalam proses server/runner; browser login tidak menggantikan token backend. |
+| `NEWS_TOKEN_INVALID` | HTTP 401; periksa masa berlaku/pencabutan token. |
+| `NEWS_TOKEN_FORBIDDEN` | HTTP 403; periksa repository terpilih, Variables/Actions permissions, SSO/approval; jangan memperluas izin secara membabi buta. |
+| `NEWS_VARIABLE_NOT_FOUND` | HTTP 404; variabel mungkin belum ada **atau** akses repository tidak terlihat oleh token. |
+| `NEWS_CONFIG_INVALID` / `NEWS_STATE_INVALID` | JSON/skema tidak valid; perbaiki konfigurasi atau pulihkan state tanpa menghapus reservasi. |
+| `NEWS_WORKFLOW_NOT_FOUND` / `NEWS_DISPATCH_INVALID` | HTTP 404/422; periksa workflow main, `workflow_dispatch`, dan akses Actions. |
+| `NEWS_GITHUB_NETWORK` / `NEWS_GITHUB_RATE_LIMIT` | Jaringan/timeout atau kuota API; tetap fail closed, jangan memutar retry pengiriman. |
+| `NEWS_TELEGRAM_INVALID` | Token bot atau ID administrator runner belum tersedia/format salah. |
+
+Pesan hanya berasal dari daftar diagnosis internal; response body GitHub, token, dan error jaringan mentah tidak diteruskan ke UI/log. Log kegagalan pembacaan berulang dibatasi sekali per menit untuk kode yang sama. Perubahan diagnostik tidak mengubah reservasi deduplikasi atau menambahkan retry.
+
 Run `bun run typecheck:backend`, `bun run typecheck:frontend`, and `bun run build:frontend`. This phase deliberately adds no automated test suite. Minimal manual mock verification covers parsing/dedup filters, unsafe URLs/XML, disabled mode, preview, one successful digest, repeated execution, ambiguous Telegram failure and a configuration switch before delivery, without sending real Telegram messages or changing GitHub state.
