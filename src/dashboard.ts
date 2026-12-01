@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { GitHubClient } from "./github";
 import type { Config } from "./config";
@@ -135,12 +135,27 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
       if (!publicRequest && host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return error("Host tidak diizinkan.", 403);
       const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", ...(publicRequest ? { "Strict-Transport-Security": "max-age=31536000" } : {}) };
       try {
+        if (url.pathname.startsWith("/assets/")) {
+          const name = url.pathname.slice("/assets/".length);
+          if (!/^[\w.-]+$/.test(name)) return error("Aset tidak ditemukan.", 404);
+          const filePath = join(import.meta.dir, "..", "dist", "assets", name);
+          try {
+            if (!(await stat(filePath)).isFile()) return error("Aset tidak ditemukan.", 404);
+            const contentType = name.endsWith(".css") ? "text/css; charset=utf-8" : name.endsWith(".svg") ? "image/svg+xml" : "text/javascript; charset=utf-8";
+            return new Response(await readFile(filePath), { headers: { ...headers, "Content-Type": contentType } });
+          } catch { return error("Aset tidak ditemukan.", 404); }
+        }
         if (url.pathname === "/app.css" || url.pathname === "/app.js") {
           const file = url.pathname === "/app.css" ? "dashboard.css" : "dashboard.js";
           return new Response(await readFile(join(import.meta.dir, file)), { headers: { ...headers, "Content-Type": file.endsWith("css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8" } });
         }
-        if (url.pathname === "/" && request.method === "GET") {
-          return new Response(await readFile(join(import.meta.dir, "dashboard.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+        const reactRoutes = new Set(["/", "/projects", "/tickets", "/research/ideas", "/research/queue", "/research/results", "/research/approved", "/content/create", "/content/queue", "/content/results", "/content/approved", "/images/create", "/images/queue", "/images/results", "/images/approved", "/images/templates", "/ai", "/git", "/logs", "/settings/telegram"]);
+        if (reactRoutes.has(url.pathname) && request.method === "GET") {
+          return new Response(await readFile(join(import.meta.dir, "..", "dist", "index.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+        }
+        if (url.pathname === "/legacy" && request.method === "GET") return new Response(await readFile(join(import.meta.dir, "dashboard.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+        if ((url.pathname === "/migration" || url.pathname.startsWith("/migration/")) && request.method === "GET") {
+          return new Response(await readFile(join(import.meta.dir, "..", "dist", "index.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
         }
         if (!url.pathname.startsWith("/api/")) return error("Halaman tidak ditemukan.", 404);
         if (request.method === "POST") {

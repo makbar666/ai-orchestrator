@@ -79,7 +79,7 @@ if [[ ! -d "$release" ]]; then
   git clone --quiet --depth 1 --branch main "$repo" "$stage"
   [[ "$(git -C "$stage" rev-parse HEAD)" == "$sha" ]] || { echo "Fetched commit changed" >&2; exit 1; }
   [[ ! -e "$stage/.env" && -f "$stage/bun.lock" && -f "$stage/scripts/deploy.sh" ]] || { echo "Release contents are invalid" >&2; exit 1; }
-  (cd "$stage" && /usr/local/bin/bun install --frozen-lockfile && ./node_modules/.bin/tsc --noEmit)
+  (cd "$stage" && /usr/local/bin/bun install --frozen-lockfile && ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/tsc --noEmit -p tsconfig.frontend.json && /usr/local/bin/bun run build:frontend)
   install -m 600 "$previous/.env" "$stage/.env"
   python3 - "$stage/.env" "$workspace" <<'PY'
 import sys

@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target":"ESNext", "lib":["ESNext","DOM","DOM.Iterable"], "module":"ESNext", "skipLibCheck":true, "moduleResolution":"Bundler", "allowImportingTsExtensions":true, "resolveJsonModule":true, "isolatedModules":true, "noEmit":true, "jsx":"react-jsx", "strict":true, "types":["vite/client"] },
+  "include":["frontend/src/**/*.ts","frontend/src/**/*.tsx","vite.config.ts"]
+}

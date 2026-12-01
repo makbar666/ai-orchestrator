@@ -27,7 +27,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
       - name: TypeScript check
-        run: ./node_modules/.bin/tsc --noEmit
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          ./node_modules/.bin/tsc --noEmit -p tsconfig.frontend.json
+      - name: Build dashboard
+        run: bun run build:frontend
 
   deploy:
     needs: verify
