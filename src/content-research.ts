@@ -1,5 +1,6 @@
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { createHash } from "node:crypto";
 import type { AIConfig } from "./config";
 import { NineRouterClient } from "./nine-router";
 
@@ -20,7 +21,9 @@ export type ResearchIdea = IdeaInput & {
   id: string; status: "draft" | "backlog" | "queued" | "running" | "review" | "failed";
   scheduledAt?: string; error?: string; versions: ResearchVersion[]; createdAt: string; updatedAt: string;
 };
-type ResearchState = { version: 1; enabled: boolean; timeZone: string; runningId?: string; ideas: ResearchIdea[] };
+type DiscoveryEntry = { ideaIds: string[]; createdAt: string };
+type ResearchState = { version: 1; enabled: boolean; timeZone: string; runningId?: string; ideas: ResearchIdea[]; discoveries?: Record<string, DiscoveryEntry> };
+export type DiscoveryInput = { productName: string; productDescription: string; targetAudience: string; model: string };
 
 function validText(value: unknown, max: number, required = true): value is string {
   return typeof value === "string" && (!required || !!value.trim()) && value.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value);
@@ -67,6 +70,31 @@ function validateInput(value: unknown): IdeaInput {
     targetAudience: row.targetAudience.trim(), customPrompt: row.customPrompt.trim(), model: row.model.trim(),
     referenceText: row.referenceText.trim(), maxOutputTokens: row.maxOutputTokens } as IdeaInput;
 }
+function validateDiscoveryInput(value: unknown): DiscoveryInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Masukan pencarian ide tidak valid.");
+  const row = value as Record<string, unknown>;
+  if (!validText(row.productName, 200) || !validText(row.productDescription, 4000)
+    || !validText(row.targetAudience, 1000) || !validText(row.model, 256)) throw new Error("Lengkapi informasi produk, audiens, dan model.");
+  return {
+    productName: row.productName.trim() as string,
+    productDescription: row.productDescription.trim() as string,
+    targetAudience: row.targetAudience.trim() as string,
+    model: row.model.trim() as string,
+  };
+}
+function normalized(value: string): string { return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("id-ID"); }
+function discoveryKey(input: DiscoveryInput): string {
+  return createHash("sha256").update(JSON.stringify([input.productName, input.productDescription, input.targetAudience].map(normalized))).digest("hex");
+}
+function parseDiscoveryIdeas(value: unknown): { title: string; description: string; category: string }[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Hasil pencarian ide tidak valid.");
+  const ideas = (value as Record<string, unknown>).ideas;
+  if (!Array.isArray(ideas) || ideas.length < 1 || ideas.length > 5 || ideas.some((idea) => !idea || typeof idea !== "object" || Array.isArray(idea)
+    || !validText(idea.title, 256) || !validText(idea.description, 3000) || !validText(idea.category, 100))) {
+    throw new Error("Struktur ide dari 9Router tidak valid.");
+  }
+  return ideas.map((idea) => ({ title: idea.title.trim(), description: idea.description.trim(), category: idea.category.trim() }));
+}
 function usage(value: unknown): TokenUsage {
   const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const count = (key: string) => Number.isSafeInteger(row[key]) && Number(row[key]) >= 0 ? Number(row[key]) : null;
@@ -86,6 +114,9 @@ export class ContentResearch {
       if (!file.isFile() || file.isSymbolicLink() || (file.mode & 0o077) || (process.getuid && file.uid !== process.getuid())) throw new Error("Berkas riset harus privat dan dimiliki user layanan.");
       const data = JSON.parse(await readFile(store.path, "utf8")) as ResearchState;
       if (data.version !== 1 || typeof data.enabled !== "boolean" || !validZone(data.timeZone) || !Array.isArray(data.ideas)
+        || (data.discoveries !== undefined && (typeof data.discoveries !== "object" || data.discoveries === null || Array.isArray(data.discoveries)
+          || Object.entries(data.discoveries).some(([key, entry]) => !/^[0-9a-f]{64}$/.test(key) || !entry || !Array.isArray(entry.ideaIds)
+            || entry.ideaIds.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) || !Number.isFinite(Date.parse(entry.createdAt)))))
         || (data.runningId !== undefined && (typeof data.runningId !== "string" || !data.ideas.some((idea) => idea.id === data.runningId && idea.status === "running")))
         || data.ideas.some((idea) => !idea || (() => { try { validateInput(idea); return false; } catch { return true; } })()
           || typeof idea.id !== "string" || !/^[0-9a-f-]{36}$/i.test(idea.id)
@@ -139,6 +170,57 @@ export class ContentResearch {
     const idea: ResearchIdea = { ...fields, id: crypto.randomUUID(), status: "draft", versions: [], createdAt: now, updatedAt: now };
     this.state.ideas.unshift(idea); await this.save(); return structuredClone(idea);
   }
+  async discover(value: unknown): Promise<{ ideas: ResearchIdea[]; reused: boolean }> {
+    const input = validateDiscoveryInput(value), key = discoveryKey(input);
+    const saved = this.state.discoveries?.[key];
+    if (saved) return { ideas: structuredClone(saved.ideaIds.map((id) => this.state.ideas.find((idea) => idea.id === id)).filter((idea) => !!idea)), reused: true };
+    if (this.busy) throw new Error("Proses riset atau pencarian ide lain sedang berjalan.");
+    this.busy = true;
+    try {
+      const config = this.ai(), available = await this.modelsFor(config);
+      if (!available.ids.includes(input.model)) throw new Error(available.discovered
+        ? "Model 9Router yang dipilih tidak tersedia." : "Model harus sama dengan NINE_ROUTER_DEFAULT_MODEL yang disetujui administrator.");
+      const response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+        redirect: "error", signal: AbortSignal.timeout(90_000),
+        body: JSON.stringify({ model: input.model, max_tokens: 2048, stream: false, response_format: { type: "json_object" }, messages: [
+          { role: "system", content: "Anda membantu mencari 3 sampai 5 ide konten unik untuk produk berdasarkan informasi pengguna saja. Tidak ada akses web; jangan mengarang fakta, riset pasar, atau klaim produk. Balas hanya JSON mentah berbentuk {\"ideas\":[{\"title\":string,\"description\":string,\"category\":string}]}. Gunakan Bahasa Indonesia. Judul harus spesifik, deskripsi menjelaskan sudut konten dan kaitannya dengan produk." },
+          { role: "user", content: JSON.stringify({ namaProduk: input.productName, deskripsiProduk: input.productDescription, targetAudiens: input.targetAudience }) },
+        ] }),
+      });
+      if (!response.ok) throw new Error(`9Router HTTP ${response.status}.`);
+      const envelope = await response.json() as { choices?: { message?: { content?: unknown } }[] };
+      const content = envelope.choices?.[0]?.message?.content;
+      if (typeof content !== "string") throw new Error("Respons 9Router tidak berisi JSON.");
+      const suggestions = parseDiscoveryIdeas(parseResearchContent(content));
+      const referenceText = `Produk: ${input.productName}\nDeskripsi produk: ${input.productDescription}`;
+      const now = new Date().toISOString(), found: ResearchIdea[] = [], newIdeas: ResearchIdea[] = [];
+      const titles = new Set<string>();
+      for (const suggestion of suggestions) {
+        const titleKey = normalized(suggestion.title);
+        if (titles.has(titleKey)) continue;
+        titles.add(titleKey);
+        const existing = this.state.ideas.find((idea) => normalized(idea.title) === titleKey && idea.referenceText === referenceText && normalized(idea.targetAudience) === normalized(input.targetAudience));
+        if (existing) { found.push(existing); continue; }
+        const fields = validateInput({ ...suggestion, priority: "medium", targetAudience: input.targetAudience,
+          customPrompt: "", model: input.model, referenceText, maxOutputTokens: 2048 });
+        const idea: ResearchIdea = { ...fields, id: crypto.randomUUID(), status: "draft", versions: [], createdAt: now, updatedAt: now };
+        newIdeas.push(idea); found.push(idea);
+      }
+      if (!found.length) throw new Error("Tidak ada ide valid dari hasil pencarian.");
+      this.state.ideas.unshift(...newIdeas);
+      this.state.discoveries ??= {};
+      this.state.discoveries[key] = { ideaIds: found.map((idea) => idea.id), createdAt: now };
+      try { await this.save(); }
+      catch (error) {
+        const created = new Set(newIdeas.map((idea) => idea.id));
+        this.state.ideas = this.state.ideas.filter((idea) => !created.has(idea.id));
+        delete this.state.discoveries[key];
+        throw error;
+      }
+      return { ideas: structuredClone(found), reused: false };
+    } finally { this.busy = false; }
+  }
   async edit(id: string, input: IdeaInput): Promise<void> {
     const fields = validateInput(input); const idea = this.find(id);
     if (idea.status === "running") throw new Error("Ide sedang diproses.");
@@ -146,7 +228,14 @@ export class ContentResearch {
   }
   async delete(id: string): Promise<void> {
     if (this.find(id).status === "running") throw new Error("Ide sedang diproses.");
-    this.state.ideas = this.state.ideas.filter((item) => item.id !== id); await this.save();
+    this.state.ideas = this.state.ideas.filter((item) => item.id !== id);
+    if (this.state.discoveries) {
+      for (const [key, entry] of Object.entries(this.state.discoveries)) {
+        entry.ideaIds = entry.ideaIds.filter((item) => item !== id);
+        if (!entry.ideaIds.length) delete this.state.discoveries[key];
+      }
+    }
+    await this.save();
   }
   async backlog(id: string): Promise<void> {
     const idea = this.find(id); if (idea.status === "running") throw new Error("Ide sedang diproses.");

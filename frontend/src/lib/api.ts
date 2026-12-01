@@ -14,7 +14,7 @@ export async function api<T = any>(path: string, data?: unknown): Promise<T> {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Permintaan gagal.");
-    if (confirmation && path !== "/api/image-generator/test-vision"
+    if (confirmation && path !== "/api/image-generator/test-vision" && path !== "/api/content-research/discover"
       && !(path === "/api/image-generator" && (data as { action?: string }).action === "template_save")) {
       showToast("success", confirmation.successMessage);
     }

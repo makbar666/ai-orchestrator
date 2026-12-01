@@ -9,6 +9,7 @@ type Card = { text: string; buttons?: { text: string; data: string }[] };
 export type DashboardBridge = {
   research(): unknown;
   researchModels(): Promise<unknown>;
+  researchDiscover(input: unknown): Promise<unknown>;
   researchAction(input: any): Promise<unknown>;
   content(): unknown;
   contentModels(): Promise<unknown>;
@@ -194,6 +195,10 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
         if (url.pathname === "/api/overview" && request.method === "GET") return json(await bridge.overview());
         if (url.pathname === "/api/content-research" && request.method === "GET") return json(bridge.research());
         if (url.pathname === "/api/content-research/models" && request.method === "GET") return json(await bridge.researchModels());
+        if (url.pathname === "/api/content-research/discover" && request.method === "POST") {
+          const input = await body(request, 32_768);
+          return json(await bridge.researchDiscover(input));
+        }
         if (url.pathname === "/api/content-research" && request.method === "POST") {
           const input = await body(request, 32_768);
           if (!input || typeof input !== "object" || !["create", "edit", "delete", "backlog", "schedule", "cancel", "review", "run_now", "settings"].includes(input.action)
