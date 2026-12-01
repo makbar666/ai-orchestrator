@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Copy, Download, FilePlus2, ImagePlus, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
 import { showToast } from "../lib/toast";
+import { contentPlatformLabel } from "../lib/content-platform";
 import { Button, Card, ErrorNotice, PageTitle } from "../components/ui";
 import { ResultDetail, ResultSection, ReviewActions, reviewLabels } from "../components/ResultDetail";
 
@@ -58,6 +59,7 @@ export function ResearchResultPage() {
       { label: "Versi", value: version.number }, { label: "Tinjauan", value: reviewLabels[version.review] || version.review },
       { label: "Model", value: version.model }, { label: "Dibuat", value: new Date(version.createdAt).toLocaleString("id-ID", { timeZone: query.data?.timeZone || "Asia/Makassar" }) },
       { label: "Kategori", value: idea.category }, { label: "Target audiens", value: idea.targetAudience },
+      { label: "Tujuan konten", value: contentPlatformLabel(idea.contentPlatform) },
     ]} actions={<>
       <ReviewActions review={version.review} onReview={review}/>
       {version.review === "revision_requested" && idea.versions.at(-1)?.number === number && <Button className="secondary" onClick={rerun}><RotateCcw size={16}/> Jalankan revisi</Button>}
