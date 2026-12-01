@@ -4,15 +4,55 @@ body { margin: 0; min-width: 320px; }
 #root { min-height: 100vh; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
-.research-sub { padding-left: 2.5rem; }
+.icon-action { width: 40px; min-width: 40px; padding: 0; }
+.sidebar-group { min-width: 0; }
+.sidebar-submenu { display: grid; gap: 3px; padding-left: 12px; }
+.sidebar-toggle .sidebar-chevron { width: 15px; margin-left: auto; flex-shrink: 0; transition: transform .15s ease; }
+.sidebar-toggle[aria-expanded="true"] .sidebar-chevron { transform: rotate(180deg); }
 .mobile-menu, .mobile-close, .sidebar-scrim { display: none; }
+@media (min-width: 761px) {
+  .app-shell:not(.hidden) {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+  }
+  .sidebar {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .nav-list {
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a40 transparent;
+  }
+  .nav-list::-webkit-scrollbar { display: block; width: 6px; }
+  .nav-list::-webkit-scrollbar-thumb { border-radius: 6px; background: #3a3a40; }
+  .sidebar-foot { flex-shrink: 0; margin: 12px 12px 16px; }
+  .main-content {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .content-wrap { max-width: none; }
+}
 @media (max-width: 760px) {
+  .icon-action { width: 44px; min-width: 44px; }
   button, .action-button, .secondary, .primary, .nav { min-height: 44px; }
   .nav { display: flex; align-items: center; }
   .mobile-menu, .mobile-close { display: inline-flex; align-items: center; justify-content: center; }
-  .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; transform: translateX(-105%); transition: transform .18s ease; }
+  .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(86vw, 280px); height: 100dvh; overflow: hidden; transform: translateX(-105%); transition: transform .18s ease; }
   .sidebar.sidebar-open { transform: translateX(0); }
   .sidebar-scrim { display: block; position: fixed; inset: 0; z-index: 20; background: #020617aa; border: 0; }
+  .nav-list { display: grid; flex: 1; min-height: 0; align-content: start; overflow-x: hidden; overflow-y: auto; }
+  .nav-list .nav { width: 100%; }
   .main-content { margin-left: 0 !important; }
   .page-header { gap: .75rem; }
 }
