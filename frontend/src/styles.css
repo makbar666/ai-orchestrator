@@ -4,6 +4,60 @@ body { margin: 0; min-width: 320px; }
 #root { min-height: 100vh; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
+.confirm-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #000b;
+}
+.confirm-panel {
+  width: min(100%, 440px);
+  padding: 24px;
+  border: 1px solid #34343b;
+  border-radius: 16px;
+  background: #101011;
+  box-shadow: 0 20px 60px #0008;
+}
+.confirm-panel h2 { font-size: 1rem; font-weight: 600; }
+.confirm-panel p { margin-top: 10px; color: #bcbcc2; font-size: .84rem; line-height: 1.5; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.confirm-danger { border-color: #a53d44; background: #a53d44; }
+.confirm-danger:hover { background: #bd4b53; }
+.toast-stack { position: fixed; z-index: 1100; top: 16px; right: 16px; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.app-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #37373d; border-radius: 10px; background: #1a1a1d; color: #f4f4f5; box-shadow: 0 12px 32px #0008; font-size: .875rem; line-height: 1.4; pointer-events: auto; }
+.app-toast-success > svg { color: #4ade80; flex-shrink: 0; }
+.app-toast-error > svg { color: #f87171; flex-shrink: 0; }
+.app-toast span { flex: 1; }
+.app-toast button { display: grid; place-items: center; flex-shrink: 0; margin: -4px -6px -4px 0; padding: 6px; border: 0; background: transparent; color: #bcbcc2; }
+.app-toast button:hover { color: #fff; }
+.app-toast button:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; border-radius: 4px; }
+.result-detail { display: grid; gap: 16px; max-width: 1040px; }
+.result-back { display: inline-flex; align-items: center; gap: 8px; width: fit-content; color: #bcbcc2; font-size: .875rem; }
+.result-back:hover { color: #fff; }
+.result-back:focus-visible, .result-versions a:focus-visible, .result-carousel a:focus-visible { outline: 2px solid #818cf8; outline-offset: 3px; }
+.result-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px; }
+.result-meta dt { color: #93939d; font-size: .72rem; }
+.result-meta dd { margin-top: 4px; color: #f2f2f5; font-size: .875rem; overflow-wrap: anywhere; }
+.result-body { display: grid; gap: 22px; max-width: 860px; font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
+.result-section { display: grid; gap: 10px; }
+.result-section + .result-section { padding-top: 20px; border-top: 1px solid #29292d; }
+.result-section h3 { font-size: .95rem; }
+.result-section p + p { margin-top: 8px; }
+.result-list { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
+.result-usage { padding-top: 16px; border-top: 1px solid #29292d; color: #93939d; font-size: .78rem; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.result-actions .primary, .result-actions .secondary { gap: 7px; }
+.result-image { display: flex; justify-content: center; padding: 12px; border: 1px solid #29292d; border-radius: 12px; background: #101011; }
+.result-image img { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; object-fit: contain; }
+.result-versions, .result-carousel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.result-versions a { padding: 6px 10px; border: 1px solid #34343a; border-radius: 8px; color: #bcbcc2; font-size: .8rem; }
+.result-versions a.is-active { border-color: #3448fb; color: #fff; }
+.result-carousel { justify-content: space-between; }
+.result-carousel span { color: #bcbcc2; font-size: .8rem; }
+.result-carousel .is-disabled { opacity: .45; pointer-events: none; }
 .icon-action { width: 40px; min-width: 40px; padding: 0; }
 .sidebar-group { min-width: 0; }
 .sidebar-submenu { display: grid; gap: 3px; padding-left: 12px; }
@@ -44,6 +98,7 @@ button { cursor: pointer; }
   .content-wrap { max-width: none; }
 }
 @media (max-width: 760px) {
+  .toast-stack { top: 12px; right: 12px; width: min(360px, calc(100vw - 24px)); }
   .icon-action { width: 44px; min-width: 44px; }
   button, .action-button, .secondary, .primary, .nav { min-height: 44px; }
   .nav { display: flex; align-items: center; }

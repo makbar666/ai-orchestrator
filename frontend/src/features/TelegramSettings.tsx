@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { api } from "../lib/api";
+import { ConfirmationCancelled } from "../lib/confirm";
 import { Button,Card,ErrorNotice,PageTitle } from "../components/ui";
 
 type Settings=Record<string,Record<string,boolean>>;
@@ -23,7 +24,7 @@ export function TelegramSettings(){
   };
   const save=form.handleSubmit(async(settings)=>{
     try {await api("/api/telegram-settings",settings);await client.invalidateQueries({queryKey:["telegram-settings"]})}
-    catch(cause){form.setError("root",{message:cause instanceof Error?cause.message:"Gagal menyimpan."})}
+    catch(cause){if(cause instanceof ConfirmationCancelled)return;form.setError("root",{message:cause instanceof Error?cause.message:"Gagal menyimpan."})}
   });
   return <Card>
     <PageTitle title="Pengaturan Telegram" note="Pengaturan bot yang sedang berjalan. Menyimpan akan langsung menerapkan perubahan."/>
