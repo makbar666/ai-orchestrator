@@ -472,6 +472,7 @@ async function main() {
         case "settings": return research.settings(input.enabled, input.timeZone);
       }
     },
+    researchDiscover: (input) => research.discover(input),
     async overview() {
       const data = await snapshot();
       const current = state.pending;

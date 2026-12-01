@@ -59,6 +59,8 @@ function describe(path: string, data: unknown): ConfirmationRequest | undefined 
   if (path === "/api/content-research") {
     title = researchActions[action] || "Terapkan perubahan riset?";
     destructive = action === "delete";
+  } else if (path === "/api/content-research/discover") {
+    title = "Cari ide untuk produk ini?";
   } else if (path === "/api/content-generator") {
     title = contentActions[action] || "Terapkan perubahan konten?";
   } else if (path === "/api/image-generator") {
@@ -95,6 +97,7 @@ function describe(path: string, data: unknown): ConfirmationRequest | undefined 
     : action === "settings" || path === "/api/telegram-settings" ? "Pengaturan berhasil disimpan."
     : action === "schedule" || path === "/api/ticket/schedule" ? "Jadwal berhasil disimpan."
     : path === "/api/ticket/confirm" ? "Tiket berhasil disimpan."
+    : path === "/api/content-research/discover" ? "Pencarian ide selesai."
     : path === "/api/image-generator/templates/analyze" ? "Analisis Vision selesai; hasil siap ditinjau."
     : path === "/api/image-generator/test-vision" ? "Uji Vision selesai."
     : "Tindakan berhasil dijalankan.";

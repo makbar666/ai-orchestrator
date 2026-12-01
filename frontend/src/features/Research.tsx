@@ -40,7 +40,7 @@ export function Research() {
     .map((version:any) => ({idea,version})));
   const timeZone = query.data?.timeZone || "Asia/Makassar";
   return <Card>
-    <div className="flex flex-wrap items-start justify-between gap-3"><PageTitle title={title} note="Riset berbasis masukan administrator; setiap hasil dapat ditinjau sebelum digunakan."/>{page === "ideas" && <Link className="primary" to="/research/new">+ Tambah Ide</Link>}</div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><PageTitle title={title} note="Riset berbasis masukan administrator; setiap hasil dapat ditinjau sebelum digunakan."/>{page === "ideas" && <div className="flex flex-wrap gap-2"><Link className="secondary" to="/research/discover">Carikan Ide</Link><Link className="primary" to="/research/new">+ Tambah Ide</Link></div>}</div>
     {page === "ideas" && <div className="table-container"><table className="data-table">
       <thead><tr><th>Judul</th><th>Kategori</th><th>Target audiens</th><th>Prioritas</th><th>Status</th><th>Aksi</th></tr></thead>
       <tbody>{ideas.map((idea:any) => <tr key={idea.id}>
