@@ -45,7 +45,7 @@ export function parseResearchResult(value: unknown): ResearchResult {
   }
   return row as ResearchResult;
 }
-function parseResearchContent(content: string): unknown {
+export function parseResearchContent(content: string): unknown {
   let json = content.trim();
   if (json.startsWith("```")) {
     const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(json);

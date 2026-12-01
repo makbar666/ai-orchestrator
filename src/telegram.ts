@@ -1,13 +1,15 @@
-import { Bot, InlineKeyboard, type Context } from "grammy";
+import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import { loadAIConfig, loadConfig, loadTelegramConfig } from "./config";
+import { readFile, realpath } from "node:fs/promises";
 import { ContentResearch } from "./content-research";
+import { ContentGenerator } from "./content-generator";
+import { ImageGenerator } from "./image-generator";
 import { GitHubClient } from "./github";
 import { dependencyStatus, priority, readTasks, type Task } from "./scheduler";
 import { aiCommands, TelegramAI } from "./telegram-ai";
 import { redact } from "./secrets";
 import { AutomationState, excludedTask, type TicketSchedule } from "./automation-state";
 import { reviewWorkspaceResolved } from "./workspace";
-import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { GitManagement } from "./git-management";
 import { gitCommands, TelegramGit } from "./telegram-git";
@@ -109,6 +111,28 @@ async function main() {
   const research = await ContentResearch.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
     if (settings.enabled("notifications", "content_research")) await sendAdmin(message);
   });
+  const contentGenerator = await ContentGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (message) => {
+    if (settings.enabled("notifications", "content_generation")) await sendAdmin(message);
+  });
+  const imageGenerator = await ImageGenerator.open(configuredWorkspaceRoot, loadAIConfig, async (notice) => {
+    if (!settings.enabled("notifications", "image_generation")) return;
+    if (notice.filePaths && notice.filePaths.length > 1) {
+      try {
+        const media: Parameters<typeof bot.api.sendMediaGroup>[1] = await Promise.all(notice.filePaths.slice(0, 10).map(async (file, index) => {
+          const bytes = await readFile(file.filePath), ext = file.mimeType === "image/jpeg" ? "jpg" : file.mimeType === "image/webp" ? "webp" : "png";
+          return { type: "photo", media: new InputFile(bytes, `magetask-${index + 1}.${ext}`), ...(index === 0 ? { caption: safe(notice.message).slice(0, 1000) } : {}) };
+        }));
+        await bot.api.sendMediaGroup(adminId, media); return;
+      } catch { await sendAdmin(notice.message); return; }
+    }
+    const imageFile = notice.filePaths?.[0] ?? (notice.filePath && notice.mimeType ? { filePath: notice.filePath, mimeType: notice.mimeType } : undefined);
+    if (!imageFile) { await sendAdmin(notice.message); return; }
+    try {
+      const bytes = await readFile(imageFile.filePath);
+      const extension = imageFile.mimeType === "image/jpeg" ? "jpg" : imageFile.mimeType === "image/webp" ? "webp" : "png";
+      await bot.api.sendPhoto(adminId, new InputFile(bytes, `magetask.${extension}`), { caption: safe(notice.message).slice(0, 1000) });
+    } catch { await sendAdmin(notice.message); }
+  });
   const gitUi = new TelegramGit(state, gitManager, ai.execution, client, config, reply, notifyAdmin,
     async (message, keyboard) => { await bot.api.sendMessage(adminId, safe(message), keyboard.inline_keyboard.length ? { reply_markup: keyboard } : {}); },
     (ctx) => action(ctx, "resume"), buttonEnabled);
@@ -119,6 +143,8 @@ async function main() {
   let lastMonitorError = "Tidak ada";
   let timer: ReturnType<typeof setInterval> | undefined;
   let researchTimer: ReturnType<typeof setInterval> | undefined;
+  let contentTimer: ReturnType<typeof setInterval> | undefined;
+  let imageTimer: ReturnType<typeof setInterval> | undefined;
   let autoConfirmation: { kind: "run" | "resume"; nonce: string; model?: string; expires: number } | undefined;
 
   async function syncTelegramMenus(value: TelegramSettings): Promise<void> {
@@ -385,6 +411,54 @@ async function main() {
   const bridge: DashboardBridge = {
     research: () => research.snapshot(),
     researchModels: () => research.models(),
+    content: () => contentGenerator.snapshot(),
+    contentModels: () => contentGenerator.models(),
+    contentAction: async (input) => {
+      switch (input.action) {
+        case "create": {
+          const idea = research.snapshot().ideas.find((item) => item.id === input.researchId);
+          const version = idea?.versions.find((item) => item.number === input.researchVersion && item.review === "approved");
+          if (!idea || !version) throw new Error("Versi riset yang dipilih tidak lagi disetujui.");
+          return contentGenerator.create({ researchId: idea.id, researchTitle: idea.title, version: version.number, result: version.result, sourceVersionCreatedAt: version.createdAt }, input.content, input.mode, input.scheduledAt);
+        }
+        case "backlog": return contentGenerator.backlog(input.id);
+        case "schedule": return contentGenerator.schedule(input.id, input.scheduledAt);
+        case "cancel": return contentGenerator.cancel(input.id);
+        case "run_now": return contentGenerator.runNow(input.id);
+        case "review": return contentGenerator.review(input.id, input.number, input.decision, input.revisionRequest);
+        case "revise": return contentGenerator.revise(input.id);
+        case "settings": return contentGenerator.settings(input.enabled, input.timeZone);
+      }
+    },
+    images: () => imageGenerator.snapshot(),
+    imageModels: () => imageGenerator.models(),
+    imageVisionModels: () => imageGenerator.visionModels(),
+    testImageVision: (model) => imageGenerator.testVisionModel(model),
+    analyzeImageTemplate: (input) => imageGenerator.analyzeTemplateImages(input),
+    imageModelReferenceSupport: (model) => imageGenerator.modelReferenceSupport(model),
+    imageAction: async (input) => {
+      switch (input.action) {
+        case "create": {
+          const job = contentGenerator.snapshot().jobs.find((item) => item.id === input.contentJobId);
+          const version = job?.versions.find((item) => item.number === input.contentVersion && item.review === "approved");
+          if (!job || !version) throw new Error("Versi konten yang dipilih tidak lagi disetujui.");
+          return imageGenerator.create({ contentJobId: job.id, contentTitle: job.title, version: version.number, result: version.result, versionCreatedAt: version.createdAt }, input.image, input.mode, input.scheduledAt);
+        }
+        case "backlog": return imageGenerator.backlog(input.id);
+        case "schedule": return imageGenerator.schedule(input.id, input.scheduledAt);
+        case "cancel": return imageGenerator.cancel(input.id);
+        case "run_now": return imageGenerator.runNow(input.id);
+        case "review": return imageGenerator.review(input.id, input.number, input.decision, input.revisionRequest);
+        case "regenerate": return input.imageIndex ? imageGenerator.regenerateImage(input.id, input.imageIndex) : imageGenerator.regenerate(input.id, input.number);
+        case "settings": return imageGenerator.settings(input.enabled, input.timeZone);
+        case "retry_failed": return imageGenerator.retryFailed(input.id);
+        case "template_save": return imageGenerator.saveTemplate(input.template).then((id) => ({ id }));
+        case "template_delete": return imageGenerator.deleteTemplate(input.id);
+      }
+    },
+    imageFile: (id, version) => imageGenerator.file(id, version),
+    imageTemplateFile: (id, assetId) => imageGenerator.templateFile(id, assetId),
+    uploadImageTemplateFile: (id, bytes, mimeType, filename) => imageGenerator.uploadTemplateImage(id, bytes, mimeType, filename),
     researchAction: async (input) => {
       switch (input.action) {
         case "create": return research.create(input.idea);
@@ -454,6 +528,8 @@ async function main() {
     ai.execution.stop();
     if (timer) clearInterval(timer);
     if (researchTimer) clearInterval(researchTimer);
+    if (contentTimer) clearInterval(contentTimer);
+    if (imageTimer) clearInterval(imageTimer);
     dashboard.stop();
     if (bot.isRunning()) await bot.stop();
   }
@@ -470,7 +546,11 @@ async function main() {
         console.log("[OK] Telegram connected. Scheduler: Paused. Administrator private chat only.");
         timer = setInterval(() => { void tick(); }, 60_000);
         researchTimer = setInterval(() => { void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal.")); }, 60_000);
+        contentTimer = setInterval(() => { void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal.")); }, 60_000);
+        imageTimer = setInterval(() => { void imageGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi gambar gagal.")); }, 60_000);
         void research.tick().catch(() => console.error("[WARN] Penyimpanan riset konten gagal."));
+        void contentGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi konten gagal."));
+        void imageGenerator.tick().catch(() => console.error("[WARN] Penyimpanan produksi gambar gagal."));
       },
     });
   } finally {
