@@ -1,0 +1,18 @@
+@import "tailwindcss";
+:root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+body { margin: 0; min-width: 320px; }
+#root { min-height: 100vh; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+.research-sub { padding-left: 2.5rem; }
+.mobile-menu, .mobile-close, .sidebar-scrim { display: none; }
+@media (max-width: 760px) {
+  button, .action-button, .secondary, .primary, .nav { min-height: 44px; }
+  .nav { display: flex; align-items: center; }
+  .mobile-menu, .mobile-close { display: inline-flex; align-items: center; justify-content: center; }
+  .sidebar { position: fixed; z-index: 30; inset: 0 auto 0 0; transform: translateX(-105%); transition: transform .18s ease; }
+  .sidebar.sidebar-open { transform: translateX(0); }
+  .sidebar-scrim { display: block; position: fixed; inset: 0; z-index: 20; background: #020617aa; border: 0; }
+  .main-content { margin-left: 0 !important; }
+  .page-header { gap: .75rem; }
+}

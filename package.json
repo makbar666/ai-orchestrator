@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "start": "bun src/index.ts",
+    "dev:frontend": "vite --config vite.config.ts",
+    "build:frontend": "vite build --config vite.config.ts",
+    "typecheck:backend": "tsc --noEmit",
+    "typecheck:frontend": "tsc --noEmit -p tsconfig.frontend.json",
     "projects": "bun src/index.ts projects",
     "tasks": "bun src/index.ts tasks",
     "tasks:ready": "bun src/index.ts tasks:ready",
@@ -11,12 +15,23 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "opencode-ai": "1.19.6",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vite": "^8.4.0"
   },
   "dependencies": {
-    "grammy": "^1.48.0"
+    "@tanstack/react-query": "^5.108.4",
+    "grammy": "^1.48.0",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hook-form": "^7.92.0",
+    "react-router-dom": "^7.18.7"
   }
 }
