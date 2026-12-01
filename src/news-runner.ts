@@ -1,6 +1,6 @@
 import { loadAIConfig, loadTelegramConfig } from "./config";
 import { fetchFeed, parseFeed, digest, plain } from "./news-feeds";
-import { NewsStore, NEWS_REPOSITORY, type Article, type NewsHistory } from "./news-store";
+import { NewsStore, NEWS_REPOSITORY, newsFailure, NewsConfigurationError, type Article, type NewsHistory } from "./news-store";
 
 export async function runNews(mode: string, fetchRSS = fetchFeed) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_REPOSITORY !== NEWS_REPOSITORY || process.env.GITHUB_REF !== "refs/heads/main"
@@ -48,7 +48,9 @@ export async function runNews(mode: string, fetchRSS = fetchFeed) {
       const result = await response.json() as any;
       summary = plain(result.choices?.[0]?.message?.content,400);
     }
-    const telegram = loadTelegramConfig();
+    let telegram: ReturnType<typeof loadTelegramConfig>;
+    try { telegram = loadTelegramConfig(); }
+    catch { throw new NewsConfigurationError("NEWS_TELEGRAM_INVALID", "Secret TELEGRAM_BOT_TOKEN atau TELEGRAM_ADMIN_ID belum tersedia atau tidak valid pada lingkungan news-monitor. Periksa keduanya; tidak ada pesan dikirim."); }
     const freshConfig = await store.config();
     if (!freshConfig.enabled || !freshConfig.telegram || JSON.stringify(freshConfig) !== JSON.stringify(config)) {
       entry.status = "configuration_changed"; await store.saveState(state); return;
@@ -70,13 +72,14 @@ export async function runNews(mode: string, fetchRSS = fetchFeed) {
     if (response.ok && result.ok === true && Number.isSafeInteger(result.result?.message_id)) { entry.status = "delivered"; entry.messageId = result.result.message_id; }
     // All other outcomes remain uncertain and are never retried automatically.
     await store.saveState(state);
-  } catch {
+  } catch (cause) {
     if (entry.status !== "uncertain") entry.status = "failed";
     // A failed persistence call must never erase a reservation from the durable store.
     try { if (Object.keys(state.seen).length <= 450) await store.saveState(state); } catch { /* Fail closed. */ }
+    if (cause instanceof NewsConfigurationError) throw cause;
     throw new Error("News Monitor gagal; periksa riwayat. Pengiriman tidak diulang otomatis.");
   }
 }
 if (import.meta.main) {
-  runNews(process.env.NEWS_MODE ?? "scheduled").catch(() => { console.error("News Monitor gagal atau konfigurasi tidak tersedia; tidak ada pengulangan otomatis."); process.exitCode = 1; });
+  runNews(process.env.NEWS_MODE ?? "scheduled").catch(cause => { const error = newsFailure(cause); console.error(`[News Monitor] ${error.code}: ${error.message}`); process.exitCode = 1; });
 }
