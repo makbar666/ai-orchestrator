@@ -4,15 +4,17 @@ import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { showToast } from "../lib/toast";
+import { contentPlatformLabel, contentPlatformOptions, type ContentPlatform } from "../lib/content-platform";
 import { Button, Card, ErrorNotice, Field, PageTitle } from "../components/ui";
 
 type SearchForm = {
   productName: string;
   productDescription: string;
   targetAudience: string;
+  contentPlatform: ContentPlatform;
   model: string;
 };
-type FoundIdea = { id: string; title: string; description: string; category: string };
+type FoundIdea = { id: string; title: string; description: string; category: string; contentPlatform?: ContentPlatform };
 type DiscoveryResult = { ideas: FoundIdea[]; reused: boolean };
 
 export function ResearchDiscovery() {
@@ -41,6 +43,10 @@ export function ResearchDiscovery() {
         <Field label="Nama produk" maxLength={200} required {...form.register("productName", { required: true })}/>
         <label className="field">Deskripsi produk<textarea className="input min-h-28" maxLength={4000} required {...form.register("productDescription", { required: true })}/></label>
         <Field label="Target audiens" maxLength={1000} required {...form.register("targetAudience", { required: true })}/>
+        <label className="field">Tujuan konten<select className="input" required {...form.register("contentPlatform", { required: true })}>
+          <option value="">Pilih tujuan konten</option>
+          {contentPlatformOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select></label>
         <label className="field">Model 9Router<select className="input" required {...form.register("model", { required: true })}>
           <option value="">Pilih model</option>
           {(models.data?.ids || []).map((id) => <option key={id} value={id}>{id}</option>)}
@@ -52,9 +58,9 @@ export function ResearchDiscovery() {
     </Card>
     {result && <Card>
       <PageTitle title={result.reused ? "Ide tersimpan" : "Ide ditemukan"} note={result.reused ? "Pencarian ini sudah pernah dilakukan; tidak ada ide baru yang dibuat." : "Ide berikut sudah masuk ke Bank Ide sebagai draf."}/>
-      <div className="table-container"><table className="data-table"><thead><tr><th>Judul</th><th>Kategori</th><th>Deskripsi</th><th>Aksi</th></tr></thead><tbody>
-        {result.ideas.map((idea) => <tr key={idea.id}><td>{idea.title}</td><td>{idea.category}</td><td>{idea.description}</td><td><Link className="secondary" to={`/research/edit?id=${encodeURIComponent(idea.id)}`}>Edit</Link></td></tr>)}
-        {!result.ideas.length && <tr><td colSpan={4}>Ide dari pencarian ini sudah dihapus. Cari lagi untuk membuat ide baru.</td></tr>}
+      <div className="table-container"><table className="data-table"><thead><tr><th>Judul</th><th>Tujuan konten</th><th>Kategori</th><th>Deskripsi</th><th>Aksi</th></tr></thead><tbody>
+        {result.ideas.map((idea) => <tr key={idea.id}><td>{idea.title}</td><td>{contentPlatformLabel(idea.contentPlatform)}</td><td>{idea.category}</td><td>{idea.description}</td><td><Link className="secondary" to={`/research/edit?id=${encodeURIComponent(idea.id)}`}>Edit</Link></td></tr>)}
+        {!result.ideas.length && <tr><td colSpan={5}>Ide dari pencarian ini sudah dihapus. Cari lagi untuk membuat ide baru.</td></tr>}
       </tbody></table></div>
     </Card>}
   </div>;

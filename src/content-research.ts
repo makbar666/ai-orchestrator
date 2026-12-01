@@ -4,9 +4,16 @@ import { createHash } from "node:crypto";
 import type { AIConfig } from "./config";
 import { NineRouterClient } from "./nine-router";
 
+export const contentPlatforms = ["instagram_post", "instagram_carousel", "website_article", "tiktok_video", "facebook_post", "linkedin_post", "other"] as const;
+export type ContentPlatform = (typeof contentPlatforms)[number];
+const contentPlatformLabels: Record<ContentPlatform, string> = {
+  instagram_post: "Posting Instagram", instagram_carousel: "Carousel Instagram", website_article: "Artikel Website",
+  tiktok_video: "Video TikTok", facebook_post: "Posting Facebook", linkedin_post: "Posting LinkedIn", other: "Konten lainnya",
+};
 export type IdeaInput = {
   title: string; description: string; category: string; priority: "urgent" | "high" | "medium" | "low";
   targetAudience: string; customPrompt: string; model: string; referenceText: string; maxOutputTokens: number;
+  contentPlatform?: ContentPlatform;
 };
 export type ResearchResult = {
   summary: string; keyInsights: string[]; targetAudience: string[]; painPoints: string[];
@@ -23,7 +30,7 @@ export type ResearchIdea = IdeaInput & {
 };
 type DiscoveryEntry = { ideaIds: string[]; createdAt: string };
 type ResearchState = { version: 1; enabled: boolean; timeZone: string; runningId?: string; ideas: ResearchIdea[]; discoveries?: Record<string, DiscoveryEntry> };
-export type DiscoveryInput = { productName: string; productDescription: string; targetAudience: string; model: string };
+export type DiscoveryInput = { productName: string; productDescription: string; targetAudience: string; model: string; contentPlatform: ContentPlatform };
 
 function validText(value: unknown, max: number, required = true): value is string {
   return typeof value === "string" && (!required || !!value.trim()) && value.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value);
@@ -63,28 +70,32 @@ function validateInput(value: unknown): IdeaInput {
   const row = value as Record<string, unknown>;
   if (!validText(row.title, 256) || !validText(row.description, 5000) || !validText(row.category, 100)
     || !["urgent", "high", "medium", "low"].includes(String(row.priority))
+    || (row.contentPlatform !== undefined && !contentPlatforms.includes(row.contentPlatform as ContentPlatform))
     || !validText(row.targetAudience, 1000) || !validText(row.customPrompt, 3000, false)
     || !validText(row.model, 256) || !validText(row.referenceText, 12000, false)
     || !Number.isSafeInteger(row.maxOutputTokens) || Number(row.maxOutputTokens) < 128 || Number(row.maxOutputTokens) > 8192) throw new Error("Isi ide tidak valid.");
   return { title: row.title.trim(), description: row.description.trim(), category: row.category.trim(), priority: row.priority,
     targetAudience: row.targetAudience.trim(), customPrompt: row.customPrompt.trim(), model: row.model.trim(),
-    referenceText: row.referenceText.trim(), maxOutputTokens: row.maxOutputTokens } as IdeaInput;
+    referenceText: row.referenceText.trim(), maxOutputTokens: row.maxOutputTokens,
+    ...(row.contentPlatform === undefined ? {} : { contentPlatform: row.contentPlatform }) } as IdeaInput;
 }
 function validateDiscoveryInput(value: unknown): DiscoveryInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Masukan pencarian ide tidak valid.");
   const row = value as Record<string, unknown>;
   if (!validText(row.productName, 200) || !validText(row.productDescription, 4000)
-    || !validText(row.targetAudience, 1000) || !validText(row.model, 256)) throw new Error("Lengkapi informasi produk, audiens, dan model.");
+    || !validText(row.targetAudience, 1000) || !validText(row.model, 256)
+    || !contentPlatforms.includes(row.contentPlatform as ContentPlatform)) throw new Error("Lengkapi informasi produk, audiens, tujuan konten, dan model.");
   return {
     productName: row.productName.trim() as string,
     productDescription: row.productDescription.trim() as string,
     targetAudience: row.targetAudience.trim() as string,
     model: row.model.trim() as string,
+    contentPlatform: row.contentPlatform as ContentPlatform,
   };
 }
 function normalized(value: string): string { return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("id-ID"); }
 function discoveryKey(input: DiscoveryInput): string {
-  return createHash("sha256").update(JSON.stringify([input.productName, input.productDescription, input.targetAudience].map(normalized))).digest("hex");
+  return createHash("sha256").update(JSON.stringify([...([input.productName, input.productDescription, input.targetAudience].map(normalized)), input.contentPlatform])).digest("hex");
 }
 function parseDiscoveryIdeas(value: unknown): { title: string; description: string; category: string }[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Hasil pencarian ide tidak valid.");
@@ -174,6 +185,16 @@ export class ContentResearch {
     const input = validateDiscoveryInput(value), key = discoveryKey(input);
     const saved = this.state.discoveries?.[key];
     if (saved) return { ideas: structuredClone(saved.ideaIds.map((id) => this.state.ideas.find((idea) => idea.id === id)).filter((idea) => !!idea)), reused: true };
+    const legacyKey = createHash("sha256").update(JSON.stringify([input.productName, input.productDescription, input.targetAudience].map(normalized))).digest("hex");
+    const legacy = this.state.discoveries?.[legacyKey];
+    if (legacy) {
+      const ideas = legacy.ideaIds.map((id) => this.state.ideas.find((idea) => idea.id === id)).filter((idea): idea is ResearchIdea => !!idea);
+      for (const idea of ideas) if (!idea.contentPlatform) idea.contentPlatform = input.contentPlatform;
+      this.state.discoveries![key] = legacy;
+      delete this.state.discoveries![legacyKey];
+      await this.save();
+      return { ideas: structuredClone(ideas), reused: true };
+    }
     if (this.busy) throw new Error("Proses riset atau pencarian ide lain sedang berjalan.");
     this.busy = true;
     try {
@@ -185,7 +206,7 @@ export class ContentResearch {
         redirect: "error", signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({ model: input.model, max_tokens: 2048, stream: false, response_format: { type: "json_object" }, messages: [
           { role: "system", content: "Anda membantu mencari 3 sampai 5 ide konten unik untuk produk berdasarkan informasi pengguna saja. Tidak ada akses web; jangan mengarang fakta, riset pasar, atau klaim produk. Balas hanya JSON mentah berbentuk {\"ideas\":[{\"title\":string,\"description\":string,\"category\":string}]}. Gunakan Bahasa Indonesia. Judul harus spesifik, deskripsi menjelaskan sudut konten dan kaitannya dengan produk." },
-          { role: "user", content: JSON.stringify({ namaProduk: input.productName, deskripsiProduk: input.productDescription, targetAudiens: input.targetAudience }) },
+          { role: "user", content: JSON.stringify({ namaProduk: input.productName, deskripsiProduk: input.productDescription, targetAudiens: input.targetAudience, tujuanKonten: contentPlatformLabels[input.contentPlatform] }) },
         ] }),
       });
       if (!response.ok) throw new Error(`9Router HTTP ${response.status}.`);
@@ -200,9 +221,9 @@ export class ContentResearch {
         const titleKey = normalized(suggestion.title);
         if (titles.has(titleKey)) continue;
         titles.add(titleKey);
-        const existing = this.state.ideas.find((idea) => normalized(idea.title) === titleKey && idea.referenceText === referenceText && normalized(idea.targetAudience) === normalized(input.targetAudience));
+        const existing = this.state.ideas.find((idea) => normalized(idea.title) === titleKey && idea.referenceText === referenceText && normalized(idea.targetAudience) === normalized(input.targetAudience) && idea.contentPlatform === input.contentPlatform);
         if (existing) { found.push(existing); continue; }
-        const fields = validateInput({ ...suggestion, priority: "medium", targetAudience: input.targetAudience,
+        const fields = validateInput({ ...suggestion, priority: "medium", targetAudience: input.targetAudience, contentPlatform: input.contentPlatform,
           customPrompt: "", model: input.model, referenceText, maxOutputTokens: 2048 });
         const idea: ResearchIdea = { ...fields, id: crypto.randomUUID(), status: "draft", versions: [], createdAt: now, updatedAt: now };
         newIdeas.push(idea); found.push(idea);
@@ -282,7 +303,7 @@ export class ContentResearch {
         method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" }, redirect: "error", signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({ model: idea.model, max_tokens: idea.maxOutputTokens, stream: false, response_format: { type: "json_object" }, messages: [
           { role: "system", content: "Anda membantu riset dan perencanaan konten berdasarkan masukan pengguna saja. Anda tidak memiliki akses web. Jangan mengarang sumber atau mengklaim fakta telah diverifikasi melalui riset web. Balas hanya objek JSON mentah tanpa pagar kode Markdown atau komentar, dengan tepat kunci summary (string), keyInsights, targetAudience, painPoints, contentAngles, derivedIdeas, formats (semuanya array string). Gunakan Bahasa Indonesia. Jika bukti tidak cukup, nyatakan keterbatasannya dalam summary atau insight." },
-          { role: "user", content: `Judul: ${idea.title}\nDeskripsi: ${idea.description}\nKategori: ${idea.category}\nPrioritas: ${idea.priority}\nTarget audiens: ${idea.targetAudience}\nInstruksi khusus: ${idea.customPrompt}\nTeks referensi: ${idea.referenceText}${revision}` },
+          { role: "user", content: `Judul: ${idea.title}\nDeskripsi: ${idea.description}\nKategori: ${idea.category}\nPrioritas: ${idea.priority}\nTarget audiens: ${idea.targetAudience}\n${idea.contentPlatform ? `Tujuan konten: ${contentPlatformLabels[idea.contentPlatform]}\n` : ""}Instruksi khusus: ${idea.customPrompt}\nTeks referensi: ${idea.referenceText}${revision}` },
         ] }),
       });
       if (!response.ok) throw new Error(`9Router HTTP ${response.status}.`);

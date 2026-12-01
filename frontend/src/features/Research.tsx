@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CalendarClock, CalendarX, Inbox, Pencil, Play, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { localDateTimeToIso } from "../lib/time";
+import { contentPlatformLabel, contentPlatformOptions } from "../lib/content-platform";
 import { Button, Card, ErrorNotice, Field, PageTitle } from "../components/ui";
 
 export function Research() {
@@ -42,9 +43,9 @@ export function Research() {
   return <Card>
     <div className="flex flex-wrap items-start justify-between gap-3"><PageTitle title={title} note="Riset berbasis masukan administrator; setiap hasil dapat ditinjau sebelum digunakan."/>{page === "ideas" && <div className="flex flex-wrap gap-2"><Link className="secondary" to="/research/discover">Carikan Ide</Link><Link className="primary" to="/research/new">+ Tambah Ide</Link></div>}</div>
     {page === "ideas" && <div className="table-container"><table className="data-table">
-      <thead><tr><th>Judul</th><th>Kategori</th><th>Target audiens</th><th>Prioritas</th><th>Status</th><th>Aksi</th></tr></thead>
+      <thead><tr><th>Judul</th><th>Tujuan konten</th><th>Kategori</th><th>Target audiens</th><th>Prioritas</th><th>Status</th><th>Aksi</th></tr></thead>
       <tbody>{ideas.map((idea:any) => <tr key={idea.id}>
-        <td>{idea.title}</td><td>{idea.category}</td><td>{idea.targetAudience}</td><td>{({urgent:"Mendesak",high:"Tinggi",medium:"Sedang",low:"Rendah"} as Record<string,string>)[idea.priority]||idea.priority}</td><td>{statusLabels[idea.status]||idea.status}</td>
+        <td>{idea.title}</td><td>{contentPlatformLabel(idea.contentPlatform)}</td><td>{idea.category}</td><td>{idea.targetAudience}</td><td>{({urgent:"Mendesak",high:"Tinggi",medium:"Sedang",low:"Rendah"} as Record<string,string>)[idea.priority]||idea.priority}</td><td>{statusLabels[idea.status]||idea.status}</td>
         <td><div className="flex flex-wrap gap-2">
           <Link className="secondary icon-action" to={"/research/edit?id="+encodeURIComponent(idea.id)} aria-label={"Edit ide "+idea.title} title="Edit ide"><Pencil size={16}/></Link>
           <Button className="secondary icon-action" aria-label={"Riset sekarang: "+idea.title} title="Riset sekarang" onClick={() => invoke({action:"run_now",id:idea.id})}><Play size={16}/></Button>
@@ -52,7 +53,7 @@ export function Research() {
           <Button className="secondary icon-action" aria-label={"Jadwalkan riset: "+idea.title} title="Jadwalkan" onClick={() => {const value=prompt("Waktu jadwal ("+timeZone+", YYYY-MM-DD HH:mm)");if(value)try{void invoke({action:"schedule",id:idea.id,scheduledAt:localDateTimeToIso(value,timeZone)})}catch(cause){setError(cause)}}}><CalendarClock size={16}/></Button>
           <Button className="secondary icon-action" aria-label={"Hapus ide "+idea.title} title="Hapus" onClick={() => {void invoke({action:"delete",id:idea.id})}}><Trash2 size={16}/></Button>
         </div></td>
-      </tr>)}{!ideas.length&&<tr><td colSpan={6}>Belum ada ide.</td></tr>}</tbody>
+      </tr>)}{!ideas.length&&<tr><td colSpan={7}>Belum ada ide.</td></tr>}</tbody>
     </table></div>}
     {page === "queue" && <>
       <form className="grid gap-3 border-t border-white/10 pt-4" onSubmit={settingsForm.handleSubmit((v) => invoke({action:"settings",enabled:v.enabled,timeZone:v.timeZone}))}>
@@ -78,12 +79,13 @@ export function Research() {
   </Card>;
 }
 function IdeaEditor({idea,models,error,onSave}:{idea?:any;models:string[];error:unknown;onSave:(value:any)=>Promise<void>}) {
-  const form = useForm<any>({defaultValues:{priority:"medium",maxOutputTokens:2048,...idea}});
-  const submit = form.handleSubmit(async (v) => onSave({title:v.title,description:v.description,category:v.category,priority:v.priority,targetAudience:v.targetAudience,customPrompt:v.customPrompt||"",model:v.model,referenceText:v.referenceText||"",maxOutputTokens:Number(v.maxOutputTokens)}));
+  const form = useForm<any>({defaultValues:{priority:"medium",maxOutputTokens:2048,...idea,contentPlatform:idea?.contentPlatform||""}});
+  const submit = form.handleSubmit(async (v) => onSave({title:v.title,description:v.description,category:v.category,priority:v.priority,targetAudience:v.targetAudience,contentPlatform:v.contentPlatform||undefined,customPrompt:v.customPrompt||"",model:v.model,referenceText:v.referenceText||"",maxOutputTokens:Number(v.maxOutputTokens)}));
   return <Card>
     <div className="flex flex-wrap items-start justify-between gap-3"><PageTitle title={idea?"Edit ide":"Buat ide baru"} note="Riset berbasis masukan administrator; setiap hasil dapat ditinjau sebelum digunakan."/><Link className="secondary" to="/research/ideas">Kembali ke Bank Ide</Link></div>
     <form className="grid gap-3" onSubmit={submit}>
       <Field label="Judul" maxLength={256} required {...form.register("title",{required:true})}/><label className="field">Deskripsi<textarea className="input min-h-28" maxLength={5000} required {...form.register("description",{required:true})}/></label>
+      <label className="field">Tujuan konten<select className="input" required {...form.register("contentPlatform",{required:true})}><option value="">Pilih tujuan konten</option>{contentPlatformOptions.map((option)=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Kategori" maxLength={100} required {...form.register("category",{required:true})}/><label className="field">Prioritas<select className="input" {...form.register("priority")}><option value="medium">Sedang</option><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="low">Rendah</option></select></label></div>
       <Field label="Target audiens" maxLength={1000} required {...form.register("targetAudience",{required:true})}/><label className="field">Prompt riset khusus<textarea className="input" maxLength={3000} {...form.register("customPrompt")}/></label>
       <div className="grid gap-3 sm:grid-cols-2"><label className="field">Model 9Router<select className="input" required {...form.register("model",{required:true})}><option value="">Pilih model</option>{idea?.model&&!models.includes(idea.model)&&<option value={idea.model}>{idea.model}</option>}{models.map((id:string)=><option key={id} value={id}>{id}</option>)}</select></label><Field label="Batas token keluaran" type="number" min={128} max={8192} required {...form.register("maxOutputTokens",{valueAsNumber:true,min:128,max:8192})}/></div>
