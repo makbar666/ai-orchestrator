@@ -56,7 +56,9 @@ function describe(path: string, data: unknown): ConfirmationRequest | undefined 
   const callback = typeof payload.data === "string" ? payload.data : "";
   let title: string | undefined;
   let destructive = false;
-  if (path === "/api/content-research") {
+  if (path === "/api/news-monitor") {
+    title = action === "settings" ? "Simpan pengaturan Pantauan Berita?" : action === "preview" ? "Ambil pratinjau tanpa mengirim Telegram?" : "Ambil berita dan kirim sesuai pengaturan aktif?";
+  } else if (path === "/api/content-research") {
     title = researchActions[action] || "Terapkan perubahan riset?";
     destructive = action === "delete";
   } else if (path === "/api/content-research/discover") {

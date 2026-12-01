@@ -27,3 +27,4 @@ temp/
 /README.md
 /docs/*
 !/docs/CI_CD.md
+!/docs/NEWS_MONITOR.md

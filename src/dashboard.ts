@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import { newsDashboard } from "./news-store";
 import { join } from "node:path";
 import { GitHubClient } from "./github";
 import type { Config } from "./config";
@@ -151,7 +152,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           return new Response(await readFile(join(import.meta.dir, file)), { headers: { ...headers, "Content-Type": file.endsWith("css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8" } });
         }
         const reactRoutes = new Set(["/", "/projects", "/tickets", "/research/ideas", "/research/queue", "/research/results", "/research/approved", "/content/create", "/content/queue", "/content/results", "/content/approved", "/images/create", "/images/queue", "/images/results", "/images/approved", "/images/templates", "/ai", "/git", "/logs", "/settings/telegram"]);
-        if (reactRoutes.has(url.pathname) && request.method === "GET") {
+        if ((reactRoutes.has(url.pathname) || url.pathname === "/news") && request.method === "GET") {
           return new Response(await readFile(join(import.meta.dir, "..", "dist", "index.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
         }
         if (url.pathname === "/legacy" && request.method === "GET") return new Response(await readFile(join(import.meta.dir, "dashboard.html")), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
@@ -192,6 +193,8 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
           sessions.delete(id);
           return new Response(JSON.stringify({ ok: true }), { headers: { ...headers, "Content-Type": "application/json", "Set-Cookie": `mage_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicRequest ? "; Secure" : ""}` } });
         }
+        if (url.pathname === "/api/news-monitor" && request.method === "GET") return json(await newsDashboard());
+        if (url.pathname === "/api/news-monitor" && request.method === "POST") return json(await newsDashboard(await body(request, 16384)));
         if (url.pathname === "/api/overview" && request.method === "GET") return json(await bridge.overview());
         if (url.pathname === "/api/content-research" && request.method === "GET") return json(bridge.research());
         if (url.pathname === "/api/content-research/models" && request.method === "GET") return json(await bridge.researchModels());

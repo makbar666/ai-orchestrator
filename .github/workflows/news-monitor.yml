@@ -1,0 +1,40 @@
+name: News Monitor
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Fetch atau preview (tanpa pengiriman)'
+        type: choice
+        options: [fetch, preview]
+        default: preview
+permissions:
+  contents: read
+concurrency:
+  group: magetask-news-monitor
+  cancel-in-progress: false
+jobs:
+  news:
+    if: github.repository == 'makbar666/ai-orchestrator' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: news-monitor
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Fetch and deliver approved news configuration
+        run: bun src/news-runner.ts
+        env:
+          NEWS_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || inputs.mode }}
+          NEWS_GITHUB_TOKEN: ${{ secrets.NEWS_GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+          NINE_ROUTER_BASE_URL: ${{ secrets.NINE_ROUTER_BASE_URL }}
+          NINE_ROUTER_API_KEY: ${{ secrets.NINE_ROUTER_API_KEY }}
+          NINE_ROUTER_DEFAULT_MODEL: ${{ vars.NINE_ROUTER_DEFAULT_MODEL }}
