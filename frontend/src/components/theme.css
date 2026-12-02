@@ -1,0 +1,33 @@
+.theme-switch{position:fixed;bottom:18px;right:20px;z-index:50;display:flex;gap:3px;padding:4px;border:1px solid #4b606b;border-radius:9px;background:#162229;box-shadow:0 3px 14px #0002}.theme-switch button{padding:7px 11px;border-radius:5px;font-size:12px;color:#d4e2e9;background:transparent;border:1px solid transparent}.theme-switch button[aria-pressed=true]{background:#344a56;color:#fff;border-color:#68818e}.theme-switch button:focus-visible{outline:2px solid #96b965;outline-offset:2px}
+:root[data-theme=light]{color-scheme:light;--theme-bg:#edf1f3;--theme-panel:#fff;--theme-text:#192e39;--theme-muted:#4b626f;--theme-border:#bdcbd3}
+[data-theme=light] body,[data-theme=light] .app-shell,[data-theme=light] .main-content,[data-theme=light] .login-screen{background:var(--theme-bg);color:var(--theme-text)}
+[data-theme=light] :is(.sidebar,.card,.metric-card,.login-card,.confirm-panel,.app-toast,.form-modal,.result-detail,.form-modal-header,.form-modal-body){background:var(--theme-panel);color:var(--theme-text);border-color:var(--theme-border)}
+[data-theme=light] :is(.nav,.sidebar-toggle,.brand,.page-header,.page-header h2,.card h3,.metric,.model-name,.field,.section-heading,.data-table,.data-table td,.data-table th,.label){color:var(--theme-text)}
+[data-theme=light] :is(.nav:hover,.nav.is-active,.sidebar-cta,.admin-avatar,.header-avatar,.brand-mark){background:#e1ead6;color:#334e20}
+[data-theme=light] :is(.text-muted,.text-slate-400,.text-slate-500,.text-slate-600,.text-slate-700,.eyebrow,.sidebar-label,.hero-subtitle,.hero-footer,.metric-card span,.brand small,.sidebar-foot small){color:var(--theme-muted)}
+[data-theme=light] :is(.input,input:not([type=checkbox]):not([type=radio]),select,textarea){background:#f8fafb;color:var(--theme-text);border-color:#a9bcc7}
+[data-theme=light] :is(.secondary,.action-button){background:#edf2f5;color:#203c4c;border-color:#afc2cc}
+[data-theme=light] :is(.primary,.confirm-danger){color:#fff;background:#416720;border-color:#416720}
+[data-theme=light] :is(.primary:hover){background:#335319}
+[data-theme=light] :is(.activity-log,pre,code,.data-table thead,.data-table th){background:#eaf0f4;color:#243d4c}
+[data-theme=light] .data-table tr:hover td{background:#f0f5f7}
+[data-theme=light] :is(.connection-status,.settings-option){color:#315342;border-color:var(--theme-border)}
+[data-theme=light] .studio{color:var(--theme-text);--studio-accent:#4d6f21}
+[data-theme=light] .studio-content{--studio-accent:#8a590c}[data-theme=light] .studio-images{--studio-accent:#2f639c}
+[data-theme=light] :is(.studio-work,.studio-library,.studio-inspector,.workflow-dialog.studio,.workflow-console,.workflow-dialog-header){background:#fff;color:var(--theme-text);border-color:var(--theme-border)}
+[data-theme=light] .workflow-canvas{background:#f4f7f8;border-color:var(--theme-border)}
+[data-theme=light] .workflow-map{background-image:radial-gradient(#7c99ab55 1px,transparent 1px)}
+[data-theme=light] .workflow-node{background:#fff;color:var(--theme-text);border-color:#9fb5c1}
+[data-theme=light] .workflow-node.selected,[data-theme=light] .workflow-node:hover{background:#edf3e6;border-color:var(--studio-accent)}
+[data-theme=light] .workflow-number{background:#e0eaf1;color:#31536c}
+[data-theme=light] .workflow-node.is-running{background:#edf5e7;border-color:#648d39}
+[data-theme=light] :is(.studio-heading p,.studio-inspector p,.studio-inspector dt,.studio-work-label,.studio-kicker,.workflow-node small,.workflow-console header small,.workflow-console>div,.workflow-console p,.workflow-canvas-note,.workflow-canvas-heading){color:var(--theme-muted)}
+[data-theme=light] :is(.workflow-node-actions a,.workflow-dialog-tabs a,.workflow-motion-toggle,.workflow-dialog-header button,.studio-open,.studio-add){background:#edf2f5;color:#294b60;border-color:#a8becb}
+[data-theme=light] :is(.workflow-dialog-tabs a[aria-current=page],.workflow-node-actions a:hover){background:#dce9cd;color:#355519}
+[data-theme=light] .studio-work .input{background:#f8fafb;color:var(--theme-text);border-color:#a9bcc7}
+[data-theme=light] .studio-work .primary{background:#416720;color:white;border-color:#416720}
+[data-theme=light] .workflow-ai-banner{background:#edf5e7;color:#304c1b;border-color:#91ac73}
+[data-theme=light] :is(.workflow-ai-state,.workflow-ai-banner p){color:#3b5c23}
+[data-theme=light] .workflow-ai-bars i{background:#527b2c}
+[data-theme=light] .theme-switch{background:#fff;border-color:#a9bcc7}[data-theme=light] .theme-switch button{color:#355062}[data-theme=light] .theme-switch button[aria-pressed=true]{background:#dce9cd;color:#294615;border-color:#9bb77e}
+[data-theme=light] :is(.text-amber-400,.text-amber-500){color:#885200}[data-theme=light] .text-emerald-400{color:#14613e}
