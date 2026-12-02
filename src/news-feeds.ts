@@ -34,7 +34,7 @@ export async function fetchFeed(value: string): Promise<string> {
 }
 export function plain(value: unknown, max: number): string {
   const s = typeof value === "object" && value ? (value as any)["#text"] : value;
-  return String(s ?? "").replace(/<[^>]*>/g, " ").replace(/&(?:nbsp|amp|lt|gt|quot|apos);/g, x => ({"&nbsp;":" ","&amp;":"&","&lt;":"<","&gt;":">","&quot;":"\"","&apos;":"'"}[x]!)).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g," ").replace(/\s+/g," ").trim().slice(0,max);
+  return String(s ?? "").replace(/&(?:nbsp|amp|lt|gt|quot|apos);/g, x => ({"&nbsp;":" ","&amp;":"&","&lt;":"<","&gt;":">","&quot;":"\"","&apos;":"'"}[x]!)).replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g," ").replace(/\s+/g," ").trim().slice(0,max);
 }
 export function articleURL(value: unknown): string {
   const url = new URL(String(value));

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { newsDashboard } from "./news-store";
+import { newsDashboard, tickLocalNews } from "./news-store";
 import { join } from "node:path";
 import { GitHubClient } from "./github";
 import type { Config } from "./config";
@@ -341,5 +341,7 @@ export function startDashboard(config: Config, bridge: DashboardBridge): { stop(
     },
   });
   console.log(`[OK] Dashboard listening on 127.0.0.1:${port}`);
-  return { port, stop: () => server.stop() };
+  const newsTimer = setInterval(() => { void tickLocalNews(); }, 15000);
+  void tickLocalNews();
+  return { port, stop: () => { clearInterval(newsTimer); server.stop(); } };
 }

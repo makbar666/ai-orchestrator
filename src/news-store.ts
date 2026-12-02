@@ -1,4 +1,5 @@
 import { newsDefaults, validateNewsConfig } from "./news-config";
+import { loadTelegramConfig } from "./config";
 export const NEWS_REPOSITORY = "makbar666/ai-orchestrator";
 export const CONFIG_VARIABLE = "NEWS_MONITOR_CONFIG";
 const STATE_VARIABLE = "NEWS_MONITOR_STATE";
@@ -18,6 +19,33 @@ function logDiagnostic(error: NewsConfigurationError) {
 export type Article = { title: string; description: string; source: string; published: string; url: string; keys: string[] };
 export type NewsHistory = { id: string; at: string; status: string; count: number; messageId?: number };
 export type NewsState = { version: 1; lastExecution?: string; seen: Record<string, number>; history: NewsHistory[]; preview: Article[] };
+let localRunning = false, localTicking = false;
+async function localRun(mode: "scheduled" | "fetch" | "preview") {
+  if (localRunning) throw new Error("Eksekusi lokal masih berjalan.");
+  localRunning = true;
+  try { const { runNews } = await import("./news-runner"); await runNews(mode, undefined, "local"); }
+  finally { localRunning = false; }
+}
+export async function tickLocalNews() {
+  if (localRunning || localTicking || !process.env.NEWS_GITHUB_TOKEN) return;
+  localTicking = true;
+  try {
+    const store = new NewsStore();
+    const config = await store.config();
+    if (!config.enabled || config.executionMode !== "local") return;
+    const state = await store.state();
+    if (Date.now() < Date.parse(state.lastExecution ?? "1970-01-01") + config.intervalMinutes * 60000) return;
+    await localRun("scheduled");
+  } catch (cause) { logDiagnostic(newsFailure(cause)); }
+  finally { localTicking = false; }
+}
+export function nextNewsSchedule(last: string | undefined, minutes: number, executionMode: "local" | "github", now = Date.now()): string {
+  const earliest = last ? Date.parse(last) + minutes * 60000 : now;
+  if (executionMode === "local") return new Date(earliest).toISOString();
+  const halfHour = 30 * 60000;
+  const slot = Math.ceil((earliest - 17 * 60000) / halfHour) * halfHour + 17 * 60000;
+  return new Date(slot).toISOString();
+}
 export class NewsStore {
   constructor(private token = process.env.NEWS_GITHUB_TOKEN?.trim() ?? "") {}
   async request(path: string, method = "GET", payload?: unknown): Promise<any> {
@@ -77,12 +105,19 @@ export async function newsDashboard(action?: any) {
       c.revision = crypto.randomUUID();
       await store.request(`/actions/variables/${CONFIG_VARIABLE}`, "PATCH", { name: CONFIG_VARIABLE, value: JSON.stringify(c) });
     } else if (["fetch", "preview"].includes(action.action)) {
-      if (!(await store.config()).enabled) throw new Error("Aktifkan News Monitor sebelum mengambil berita.");
-      await store.request("/actions/workflows/news-monitor.yml/dispatches", "POST", { ref: "main", inputs: { mode: action.action } });
+      const current = await store.config();
+      if (!current.enabled) throw new Error("Aktifkan News Monitor sebelum mengambil berita.");
+      if (current.executionMode === "local") await localRun(action.action);
+      else await store.request("/actions/workflows/news-monitor.yml/dispatches", "POST", { ref: "main", inputs: { mode: action.action } });
     } else throw new Error("Tindakan berita tidak valid.");
   }
     const [config, state] = await Promise.all([store.config(), store.state()]);
-    return { config, state, available: true, nextExecution: config.enabled ? new Date(Math.max(Date.now(), Date.parse(state.lastExecution ?? "1970-01-01") + config.intervalMinutes * 60000)).toISOString() : null };
+    const nextExecution = config.enabled ? nextNewsSchedule(state.lastExecution, config.intervalMinutes, config.executionMode) : null;
+    let localTelegramReady: boolean | null = null;
+    if (config.executionMode === "local") {
+      try { loadTelegramConfig(); localTelegramReady = true; } catch { localTelegramReady = false; }
+    }
+    return { config, state, available: true, nextExecution, scheduleDelayed: Boolean(nextExecution && Date.parse(nextExecution) < Date.now()), localRunning, localTelegramReady };
   } catch (error) {
     const failure = newsFailure(error);
     logDiagnostic(failure);
