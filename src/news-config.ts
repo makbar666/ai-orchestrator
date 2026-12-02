@@ -1,7 +1,7 @@
 export type NewsSource = { id: string; name: string; url: string; category: string; active: boolean };
-export type NewsConfig = { version: 1; revision: string; enabled: boolean; telegram: boolean; ai: boolean; intervalMinutes: number; maxArticles: number; maxAgeHours: number; publishedAfter: string; categories: string[]; keywords: string[]; sources: NewsSource[] };
+export type NewsConfig = { version: 1; revision: string; enabled: boolean; telegram: boolean; ai: boolean; executionMode: "local" | "github"; intervalMinutes: number; maxArticles: number; maxAgeHours: number; publishedAfter: string; categories: string[]; keywords: string[]; sources: NewsSource[] };
 export const newsDefaults: NewsConfig = {
-  version: 1, revision: "initial", enabled: false, telegram: false, ai: false,
+  version: 1, revision: "initial", enabled: false, telegram: false, ai: false, executionMode: "github",
   intervalMinutes: 30, maxArticles: 5, maxAgeHours: 24, publishedAfter: "", categories: [], keywords: [],
   sources: [
     { id: "google", name: "Google News Indonesia", url: "https://news.google.com/rss?hl=id&gl=ID&ceid=ID:id", category: "umum", active: true },
@@ -25,7 +25,8 @@ export function validateNewsConfig(input: unknown): NewsConfig {
   const strings = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 20 && v.every(s => typeof s === "string" && s.length > 0 && s.length <= 80);
   if (!c || c.version !== 1 || typeof c.revision !== "string" || c.revision.length > 80
     || [c.enabled, c.telegram, c.ai].some(v => typeof v !== "boolean")
-    || !Number.isInteger(c.intervalMinutes) || c.intervalMinutes < 30 || c.intervalMinutes > 10080
+    || !["local", "github"].includes(c.executionMode === undefined ? "github" : c.executionMode)
+    || ![1,5,15,30,60].includes(c.intervalMinutes) || (c.executionMode !== "local" && c.intervalMinutes < 30)
     || !Number.isInteger(c.maxArticles) || c.maxArticles < 1 || c.maxArticles > 10
     || !Number.isInteger(c.maxAgeHours) || c.maxAgeHours < 1 || c.maxAgeHours > 168
     || typeof c.publishedAfter !== "string" || (c.publishedAfter !== "" && !Number.isFinite(Date.parse(c.publishedAfter)))
@@ -35,7 +36,8 @@ export function validateNewsConfig(input: unknown): NewsConfig {
     if (!s || !/^[\w-]{1,50}$/.test(s.id) || ids.has(s.id) || typeof s.name !== "string" || !s.name.trim() || s.name.length > 80
       || typeof s.category !== "string" || s.category.length > 80 || typeof s.active !== "boolean" || typeof s.url !== "string") throw new Error("Sumber RSS tidak valid.");
     feedURL(s.url); ids.add(s.id);
+    if (c.executionMode === "local" && c.intervalMinutes === 1 && s.active && new URL(s.url).hostname !== "news.google.com") throw new Error("Interval 1 menit hanya tersedia untuk sumber Google News; gunakan minimal 5 menit untuk sumber lain.");
   }
   // Explicit projection prevents unknown fields (including credentials) entering Variables.
-  return { version: 1, revision: c.revision, enabled: c.enabled, telegram: c.telegram, ai: c.ai, intervalMinutes: c.intervalMinutes, maxArticles: c.maxArticles, maxAgeHours: c.maxAgeHours, publishedAfter: c.publishedAfter, categories: c.categories, keywords: c.keywords, sources: c.sources.map(({id,name,url,category,active}) => ({id,name,url,category,active})) };
+  return { version: 1, revision: c.revision, enabled: c.enabled, telegram: c.telegram, ai: c.ai, executionMode: c.executionMode ?? "github", intervalMinutes: c.intervalMinutes, maxArticles: c.maxArticles, maxAgeHours: c.maxAgeHours, publishedAfter: c.publishedAfter, categories: c.categories, keywords: c.keywords, sources: c.sources.map(({id,name,url,category,active}) => ({id,name,url,category,active})) };
 }

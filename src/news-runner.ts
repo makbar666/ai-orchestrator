@@ -2,18 +2,18 @@ import { loadAIConfig, loadTelegramConfig } from "./config";
 import { fetchFeed, parseFeed, digest, plain } from "./news-feeds";
 import { NewsStore, NEWS_REPOSITORY, newsFailure, NewsConfigurationError, type Article, type NewsHistory } from "./news-store";
 
-export async function runNews(mode: string, fetchRSS = fetchFeed) {
-  if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_REPOSITORY !== NEWS_REPOSITORY || process.env.GITHUB_REF !== "refs/heads/main"
-    || !["schedule","workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME ?? "") || !["scheduled","fetch","preview"].includes(mode)) throw new Error("Eksekusi berita tidak diizinkan.");
+export async function runNews(mode: string, fetchRSS = fetchFeed, executionMode: "local" | "github" = "github") {
+  if (executionMode === "github" && (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_REPOSITORY !== NEWS_REPOSITORY || process.env.GITHUB_REF !== "refs/heads/main"
+    || !["schedule","workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME ?? "")) || !["scheduled","fetch","preview"].includes(mode)) throw new Error("Eksekusi berita tidak diizinkan.");
   const store = new NewsStore();
   const config = await store.config();
-  if (!config.enabled) return;
+  if (!config.enabled || config.executionMode !== executionMode) return;
   const state = await store.state();
   const now = Date.now();
   if (mode === "scheduled" && now < Date.parse(state.lastExecution ?? "1970-01-01") + config.intervalMinutes * 60000) return;
   // Entries live beyond the maximum publication window; never evict unexpired reservations.
   state.seen = Object.fromEntries(Object.entries(state.seen).filter(([,expires]) => expires > now));
-  const entry: NewsHistory = { id: `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`, at: new Date(now).toISOString(), status: "fetching", count: 0 };
+  const entry: NewsHistory = { id: executionMode === "local" ? crypto.randomUUID() : `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`, at: new Date(now).toISOString(), status: "fetching", count: 0 };
   // Re-runs after crashes do not repeat uncertain deliveries; seen reservations survive.
   state.history.push(entry);
   if (mode !== "preview") state.lastExecution = entry.at;
