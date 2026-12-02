@@ -1,10 +1,12 @@
 import { confirmBeforeRequest } from "./confirm";
 import { showToast } from "./toast";
+import { trackAIRequest } from "./ai-activity";
 
 let csrf = "";
 
 export async function api<T = any>(path: string, data?: unknown): Promise<T> {
   const confirmation = data === undefined ? undefined : await confirmBeforeRequest(path, data);
+  const finish = data === undefined ? () => {} : trackAIRequest(path, data);
   try {
     const response = await fetch(path, {
       method: data === undefined ? "GET" : "POST",
@@ -22,11 +24,12 @@ export async function api<T = any>(path: string, data?: unknown): Promise<T> {
   } catch (error) {
     if (confirmation) showToast("error", error instanceof Error ? error.message : "Permintaan gagal.");
     throw error;
-  }
+  } finally { finish(); }
 }
 
 export async function upload<T = any>(path: string, body: FormData): Promise<T> {
   const confirmation = await confirmBeforeRequest(path, body);
+  const finish = trackAIRequest(path);
   try {
     const response = await fetch(path, {
       method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": csrf }, body,
@@ -40,7 +43,7 @@ export async function upload<T = any>(path: string, body: FormData): Promise<T> 
       showToast("error", error instanceof Error ? error.message : "Unggahan gagal.");
     }
     throw error;
-  }
+  } finally { finish(); }
 }
 
 export function setCsrf(value: string) { csrf = value; }
